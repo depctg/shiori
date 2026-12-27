@@ -468,7 +468,9 @@ def _gestures():
     with its own question), which closes the app as quitting always has."""
     import ctypes
     try:
-        take = ctypes.CDLL(None).shiori_renpy_take_gesture
+        runtime = ctypes.CDLL(None)
+        take = runtime.shiori_renpy_take_gesture
+        report_size = getattr(runtime, "shiori_renpy_screen_size", None)
     except Exception:
         return
     state = {"keymap": None}
@@ -498,7 +500,16 @@ def _gestures():
     def poll():
         # The game's init has set config.underlay by the time callbacks run.
         ensure_keymap()
-        name = names.get(take())
+        if report_size:
+            size = (renpy.config.screen_width, renpy.config.screen_height)
+            if state.get("size") != size:
+                report_size(*size)
+                state["size"] = size
+        action = take()
+        if action == 5:  # The visionOS game window has already closed.
+            renpy.exports.quit()
+            return
+        name = names.get(action)
         if name is None:
             return
         print("Shiori: gesture %s" % name)

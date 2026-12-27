@@ -307,7 +307,7 @@ final class PatchInstaller {
 
     private func downloadFile(_ file: PatchListStore.Patch.File, to partial: URL, appID: UInt32, part: Int, parts: Int,
                               chosenFile: String? = nil) async throws -> PatchDownloader.Result {
-        #if os(iOS)
+        #if !os(tvOS)
         // A Denpasoft product: downloaded through the player's signed-in Denpasoft session.
         if file.host == "store", file.url.contains("denpasoft.com") {
             guard allowsAdultContent() else { throw DenpasoftAccount.Failure.notInAccount }

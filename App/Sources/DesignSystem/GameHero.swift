@@ -159,7 +159,11 @@ struct GlassChip: View {
         .foregroundStyle(tint)
         .padding(.horizontal, 11)
         .padding(.vertical, 6)
+        #if os(visionOS)
+        .glassBackgroundEffect(in: .capsule)
+        #else
         .glassEffect(.regular.tint(tint.opacity(0.16)), in: .capsule)
+        #endif
     }
 }
 
@@ -187,7 +191,11 @@ struct StatTile: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(14)
+        #if os(visionOS)
+        .glassBackgroundEffect(in: .rect(cornerRadius: 18))
+        #else
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        #endif
     }
 }
 
@@ -230,6 +238,10 @@ extension View {
     func glassCard() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if os(visionOS)
+            .glassBackgroundEffect(in: .rect(cornerRadius: 20))
+            #else
             .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            #endif
     }
 }

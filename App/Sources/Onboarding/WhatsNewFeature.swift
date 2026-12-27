@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 /// A row of What's New: an SF Symbol, a short title and a line or two on it.
 struct WhatsNewFeature: Hashable {
     let systemImage: String

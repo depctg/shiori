@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// The game page's More menu: everything the page's sections offer, in one place (the
@@ -42,9 +42,6 @@ struct GamePageMoreMenu: View {
         Button(state.isVisualNovel ? "Remove from Visual Novels" : "Add to Visual Novels",
                systemImage: state.isVisualNovel ? "eye.slash" : "plus.circle", action: toggleVisualNovel)
         Button("Find Metadata…", systemImage: "text.magnifyingglass") { model.choosingMetadata = true }
-        if state.installedEngine == nil, !state.hasPartialDownload {
-            Button("Move to This Device", systemImage: "internaldrive") { games.download(game, move: true) }
-        }
         if state.installedEngine == nil {
             Button("Check Engine Again", systemImage: "magnifyingglass", action: checkEngine)
         }

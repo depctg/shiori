@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// "What's New in Shiori", as Apple's apps show it after an update: the title, a few

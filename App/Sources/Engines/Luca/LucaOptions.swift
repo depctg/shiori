@@ -453,7 +453,7 @@ final class LucaOptionButton: UIControl {
     init(title: String, pieces: LucaOptionsScreen.Pieces) {
         self.pieces = pieces
         super.init(frame: .zero)
-        #if os(iOS)
+        #if !os(tvOS)
         highlightsOnHover()
         #endif
         box.isUserInteractionEnabled = false
@@ -606,7 +606,7 @@ private final class LucaBarButton: UIControl {
     init(states: [CGImage?]) {
         self.states = states.map { $0.map { UIImage(cgImage: $0) } }
         super.init(frame: .zero)
-        #if os(iOS)
+        #if !os(tvOS)
         highlightsOnHover()
         #endif
         imageView.isUserInteractionEnabled = false

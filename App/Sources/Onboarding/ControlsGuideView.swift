@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// How to play a game on one engine: its gestures, and the trackpad, keyboard and controller

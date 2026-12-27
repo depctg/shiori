@@ -232,7 +232,7 @@ final class ShioriKrkrGameViewController: UIViewController {
     /// Laptop mode's Backlog opened the game's backlog with the wheel; the next press closes it.
     fileprivate var laptopOpenedBacklog = false
     private var leaveAlert: UIAlertController?
-    #if os(iOS)
+    #if !os(tvOS)
     private var pointerHovering = false
     private var pointerLocation: CGPoint?
     private let cursorLayer = CALayer()
@@ -277,7 +277,7 @@ final class ShioriKrkrGameViewController: UIViewController {
         leave.minimumPressDuration = 0.8
         leave.cancelsTouchesInView = false
         view.addGestureRecognizer(leave)
-        #if os(iOS)
+        #if !os(tvOS)
         let history = view.addSwipe(.down, fingers: 2, target: self, action: #selector(scrollBack(_:)))
         history.cancelsTouchesInView = false
         view.addSwipe(.right, fingers: 2, target: self, action: #selector(swipedSkip)).cancelsTouchesInView = false
@@ -344,10 +344,12 @@ final class ShioriKrkrGameViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        #if os(iOS)
+        #if !os(tvOS)
         becomeFirstResponder()
         #endif
+        #if os(iOS)
         OrientationLock.set(.landscape, in: view.window?.windowScene)
+        #endif
         // Start once the scene has turned to landscape.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.startIfNeeded() }
     }
@@ -404,6 +406,9 @@ final class ShioriKrkrGameViewController: UIViewController {
         var frame = shiorikrkr_frame_t()
         if api.pointee.frame(&frame) != 0, frame.pixels != nil || frame.texture != nil {
             frameSize = CGSize(width: Int(frame.width), height: Int(frame.height))
+            #if os(visionOS)
+            VisionGameScene.shared.update(frameSize)
+            #endif
             let isNew = frame.serial != lastSerial
             lastSerial = frame.serial
             if let texture = frame.texture {
@@ -422,7 +427,7 @@ final class ShioriKrkrGameViewController: UIViewController {
                 lift()
             }
         }
-        #if os(iOS)
+        #if !os(tvOS)
         syncCursor()
         layoutCursor()
         #endif
@@ -530,7 +535,7 @@ final class ShioriKrkrGameViewController: UIViewController {
     private func sendFingers(_ touches: Set<UITouch>, phase: Int32) {
         guard let api else { return }
         for touch in touches {
-            #if os(iOS)
+            #if !os(tvOS)
             if touch.isPointer { continue }
             #endif
             let key = ObjectIdentifier(touch)
@@ -559,7 +564,7 @@ final class ShioriKrkrGameViewController: UIViewController {
         guard pointerTouch == nil, event?.allTouches?.count ?? 1 == 1, let touch = touches.first else { return }
         pointerTouch = touch
         pointerButton = Int32(SHIORIKRKR_BUTTON_LEFT)
-        #if os(iOS)
+        #if !os(tvOS)
         if touch.isPointer, let mask = event?.buttonMask {
             if mask.contains(.secondary) {
                 pointerButton = Int32(SHIORIKRKR_BUTTON_RIGHT)
@@ -577,7 +582,7 @@ final class ShioriKrkrGameViewController: UIViewController {
         sendFingers(touches, phase: 1)
         guard let touch = pointerTouch, touches.contains(touch) else { return }
         pointer(Int32(SHIORIKRKR_POINTER_MOVED), touch.location(in: view))
-        #if os(iOS)
+        #if !os(tvOS)
         if touch.isPointer { pointerLocation = touch.location(in: view) }
         #endif
     }
@@ -702,7 +707,7 @@ final class ShioriKrkrGameViewController: UIViewController {
         pointer(Int32(SHIORIKRKR_POINTER_UP), point, button: Int32(SHIORIKRKR_BUTTON_RIGHT))
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     override var canBecomeFirstResponder: Bool { true }
 
     /// A hardware keyboard's keys go to the game as the PC's; Page Up turns the wheel (the
@@ -901,7 +906,7 @@ final class ShioriKrkrGameViewController: UIViewController {
         present(alert, animated: true)
     }
 
-    private func leave() {
+    func leave() {
         guard !leaving else { return }
         leaving = true
         displayLink?.invalidate()
@@ -909,7 +914,9 @@ final class ShioriKrkrGameViewController: UIViewController {
         releaseSkipLatch()
         api?.pointee.stop()
         ControllerInput.gameReceiver = nil
+        #if os(iOS)
         OrientationLock.set(.all, in: view.window?.windowScene)
+        #endif
         onExit()
     }
 
@@ -935,7 +942,7 @@ final class ShioriKrkrGameViewController: UIViewController {
     }
 }
 
-#if os(iOS)
+#if !os(tvOS)
 extension ShioriKrkrGameViewController: UIPointerInteractionDelegate {
     /// The iPad's pointer hides while the game draws its own cursor in its place (or the game
     /// hid the cursor), as the PC build replaces Windows's.
@@ -959,7 +966,7 @@ struct ShioriKrkrGameView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: ShioriKrkrGameViewController, context: Context) {}
 }
 
-#if os(iOS)
+#if !os(tvOS)
 /// Laptop mode's trackpad and controls, as the PC's mouse and the shared gestures.
 extension ShioriKrkrGameViewController: LaptopInput {
     /// The game's own cursor follows, as it does for a trackpad.

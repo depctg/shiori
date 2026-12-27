@@ -1,3 +1,4 @@
+#import "RenPyRuntime.h"
 #import <Foundation/Foundation.h>
 
 @import StoreKit;
@@ -138,10 +139,14 @@ UIAlertController *alert;
 
     [alert.view addSubview: indicator];
 
+    #if TARGET_OS_VISION
+    [shiori_vision_game_window().rootViewController presentViewController:alert animated:YES completion:nil];
+    #else
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wdeprecated"
     [UIApplication.sharedApplication.keyWindow.rootViewController presentViewController:alert animated:YES completion:nil];
     #pragma clang diagnostic pop
+    #endif
 
 }
 

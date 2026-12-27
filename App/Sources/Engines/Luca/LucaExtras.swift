@@ -56,7 +56,7 @@ class LucaExtrasPage: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    #if os(iOS)
+    #if !os(tvOS)
     override var prefersStatusBarHidden: Bool { true }
     #endif
 
@@ -66,7 +66,7 @@ class LucaExtrasPage: UIViewController {
         stage.clipsToBounds = true
         stage.layer.anchorPoint = .zero
         view.addSubview(stage)
-        #if os(iOS)
+        #if !os(tvOS)
         let close = UITapGestureRecognizer(target: self, action: #selector(closePage))
         close.numberOfTouchesRequired = 2
         view.addGestureRecognizer(close)
@@ -168,7 +168,7 @@ final class LucaChapterPage: LucaExtrasPage {
                 button.imageView?.contentMode = .scaleAspectFill
                 button.layer.borderColor = UIColor(red: 0.73, green: 0.69, blue: 0.64, alpha: 1).cgColor
                 button.layer.borderWidth = 4
-                #if os(iOS)
+                #if !os(tvOS)
                 button.highlightsOnHover()
                 #endif
                 button.addAction(UIAction { [weak self] _ in
@@ -226,7 +226,7 @@ final class LucaGalleryPage: LucaExtrasPage {
             if open, let thumb = picture(entry.thumb) {
                 button.setImage(UIImage(cgImage: thumb), for: .normal)
                 button.imageView?.contentMode = .scaleAspectFill
-                #if os(iOS)
+                #if !os(tvOS)
                 button.highlightsOnHover()
                 #endif
                 let shown = pictures.filter { seen.contains($0) }
@@ -279,7 +279,7 @@ final class LucaPictureViewer: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    #if os(iOS)
+    #if !os(tvOS)
     override var prefersStatusBarHidden: Bool { true }
     #endif
 

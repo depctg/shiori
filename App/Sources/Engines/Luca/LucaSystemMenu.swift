@@ -123,7 +123,7 @@ final class LucaIconButton: UIControl {
         self.plain = plain.map { UIImage(cgImage: $0) }
         self.lit = lit.map { UIImage(cgImage: $0) }
         super.init(frame: .zero)
-        #if os(iOS)
+        #if !os(tvOS)
         highlightsOnHover()
         #endif
         imageView.image = self.plain

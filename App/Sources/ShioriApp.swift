@@ -115,6 +115,16 @@ struct ShioriApp: App {
         #if os(iOS)
         .commands { ShioriCommands(games: games) }
         #endif
+        #if os(visionOS)
+        WindowGroup("Game", id: "game", for: UInt32.self) { $appID in
+            if let appID {
+                VisionGameWindow(appID: appID)
+                    .environment(games)
+            }
+        }
+        .defaultSize(width: 1120, height: 630)
+        .restorationBehavior(.disabled)
+        #endif
     }
 }
 
@@ -147,6 +157,9 @@ extension ShioriApp {
 }
 
 struct RootView: View {
+    #if os(visionOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
     #if os(iOS)
     private var reportQuestion: PlayerReports.Question? { PlayerReports.shared.question }
     #endif
@@ -194,6 +207,12 @@ struct RootView: View {
             } message: {
                 Text("Game files aren't included when an iPhone is restored or set up from another. Saves are kept.")
             }
+            #if os(visionOS)
+            .disabled(games.runningGameAppID != nil)
+            .onChange(of: games.runningGameAppID, initial: true) { _, appID in
+                if let appID { openWindow(id: "game", value: appID) }
+            }
+            #else
             .fullScreenCover(item: $games.artemisSession) { session in
                 CoveredGame(art: session.cover) { firstFrame in
                     ArtemisGameView(gameFolder: session.folder, onFirstFrame: firstFrame) { games.artemisSession = nil }
@@ -232,6 +251,7 @@ struct RootView: View {
                     .ignoresSafeArea()
                 }
             }
+            #endif
             #endif
             #if os(iOS)
             .modifier(OnboardingSheets())
@@ -330,7 +350,7 @@ enum DebugAutomation {
             patches.startFakeJob(appID: appID, patchID: defaults.string(forKey: "ShioriFakePatchID") ?? "fake")
         }
         #endif
-        if let appID = UInt32(exactly: defaults.integer(forKey: "ShioriAutoPlay")), appID != 0, !done.contains("play") {
+        if let appID = defaults.string(forKey: "ShioriAutoPlay").flatMap(UInt32.init), appID != 0, !done.contains("play") {
             done.insert("play")
             // `-ShioriInput "<s>:<x>,<y>;<s>:esc;…"` replays taps and keys into the game.
             if let input = defaults.string(forKey: "ShioriInput") { setenv("SHIORI_INPUT", input, 1) }

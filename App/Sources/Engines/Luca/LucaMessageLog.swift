@@ -222,7 +222,7 @@ private final class LucaSpeakerButton: UIControl {
     init(frames: [UIImage]) {
         self.frames = frames
         super.init(frame: .zero)
-        #if os(iOS)
+        #if !os(tvOS)
         highlightsOnHover()
         #endif
         icon.image = frames.first

@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// A tab's navigation stack, where a game's page zooms out of the cover that opened it and

@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// The Downloads tab (design A): the download under way large over its art, then the rest
@@ -85,7 +85,9 @@ struct DownloadsScreen: View {
                 }
             }
             .navigationTitle("Downloads")
+            #if os(iOS)
             .navigationSubtitle(subtitle)
+            #endif
             .libraryDestinations()
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

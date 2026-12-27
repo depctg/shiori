@@ -37,7 +37,7 @@ enum GameText {
         case .idle: "Not synced yet"
         case .syncing: "Syncing…"
         case let .synced(date, summary): "\(summary) · \(date.formatted(.relative(presentation: .named)))"
-        case .unavailable: "iCloud unavailable"
+        case .unavailable: "Choose an iCloud Drive folder in Settings to sync saves."
         case let .failed(message): message
         }
     }

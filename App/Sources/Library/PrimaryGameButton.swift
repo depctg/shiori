@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// The one prominent action a game's state calls for: Play, Download, Pause, Resume.
@@ -15,19 +15,11 @@ struct PrimaryGameButton: View {
     var fillsWidth = false
     @Environment(GameLibrary.self) private var games
 
-    @State private var choosingDownload = false
-
     var body: some View {
         let appID = game.appID
         switch games.stage(for: appID) {
         case .notInstalled:
-            action("Download", "arrow.down.circle.fill", .blue) { choosingDownload = true }
-                .confirmationDialog("Download \(game.name)?", isPresented: $choosingDownload, titleVisibility: .visible) {
-                    Button("Download", action: download)
-                    Button("Move to This Device") { games.download(game, move: true) }
-                } message: {
-                    Text("Download keeps the source in Files. Move uses the local copy as the source. Both leave the original untouched.")
-                }
+            action("Download", "arrow.down.circle.fill", .blue, perform: download)
         case .queued:
             action("Queued", "clock", .gray, perform: pause)
         case .preparing, .downloading:

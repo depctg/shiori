@@ -1,9 +1,9 @@
 # Shiori
 
-This fork plays visual novels you own on iPhone and iPad. Open **+** in the library or **Settings → Game Sources** and select ZIP files or folders in Files, one per game. Shiori checks their layout to identify the engine before installation.
+This fork plays visual novels you own on iPhone, iPad and Apple Vision Pro. Open **+** in the library or **Settings → Game Sources** and select ZIP files or folders in Files, one per game. Shiori checks their layout to identify the engine before installation.
 
 - **Download** installs the game and keeps the link to the original in Files.
-- **Move to This Device** installs the game and uses that local copy as its source. The original in Files is untouched.
+- **Settings → Save Sync → Choose Save Folder** lets you choose a shared folder in iCloud Drive on each device. Saves go in `Shiori/Saves` inside that folder.
 - **Find Metadata** lets you search VNDB or Bangumi and choose a match for the title, artwork and release details.
 
 Shiori doesn't include or sell games. The links below refer to the upstream project.
@@ -48,6 +48,8 @@ Then build each one (every script is safe to re-run):
 (cd shiori && Scripts/build-renpy-runtimes.sh && Scripts/tv/build-renpy-tv.sh)
 cp -R KiriKit/Vendor/ShioriKrkr.xcframework SiglusKit/Vendor/ShioriSiglus.xcframework LucaKit/Vendor/ShioriVPX.xcframework shiori/Vendor/
 ```
+
+For Apple Vision Pro, run `Scripts/vision/build-frameworks.sh` from `shiori` after preparing the iOS frameworks. This builds arm64 device and simulator slices for the **ShioriVision** scheme. Games open in a separate window. Closing it returns to the library for engines that can restart. Ren’Py saves and exits Shiori.
 
 Then generate the project and open it:
 

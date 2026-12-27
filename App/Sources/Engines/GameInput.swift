@@ -106,7 +106,7 @@ enum GameNotice {
     }
 }
 
-#if os(iOS)
+#if !os(tvOS)
 extension UIView {
     /// A swipe with `fingers` fingers (the shared gestures: two-finger swipes right for skip,
     /// up for auto, down for the backlog).

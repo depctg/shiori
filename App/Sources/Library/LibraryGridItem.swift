@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 /// One tile in a library grid: a game, or a collection's games stacked as one.
 enum LibraryGridItem: Identifiable {
     case game(LibraryGame)

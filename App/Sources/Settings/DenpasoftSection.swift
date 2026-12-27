@@ -4,7 +4,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if !os(tvOS)
 /// Settings › Denpasoft: the account Shiori downloads Denpasoft's patches with.
 struct DenpasoftSection: View {
     @Binding var signingIn: Bool

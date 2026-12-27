@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 /// How a game on one engine plays, by input: one entry of `ControlsTable`.
 struct EngineControls {
     /// The engine id (`renpy`, `artemis`, …), as in `EngineMatch.engine`.

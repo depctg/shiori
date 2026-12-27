@@ -4,7 +4,7 @@
 
 import Foundation
 
-/// Mirrors a game's `saves/` folder with a remote folder (the iCloud container).
+/// Mirrors a game's `saves/` folder with a folder in Files or the default iCloud container.
 ///
 /// Rules from the spec: per file, the newer modification time wins; the losing copy is
 /// kept as a timestamped conflict file under `saves/conflicts/` (Ren'Py only reads the
@@ -42,7 +42,7 @@ enum SaveSync {
         case unavailable
 
         var errorDescription: String? {
-            "iCloud isn't available. Sign in to iCloud and turn on iCloud Drive for Shiori."
+            "Choose an iCloud Drive folder in Settings to sync saves."
         }
     }
 
@@ -52,16 +52,52 @@ enum SaveSync {
     /// round differently and iCloud preserves seconds, not nanoseconds.
     static let tolerance: TimeInterval = 2
 
-    /// `<iCloud container>/Saves`, or a test folder from `-ShioriSaveSyncRoot` in debug builds.
-    /// Can block while iCloud sets the container up, so call it off the main thread.
-    static func remoteRoot() -> URL? {
-        #if DEBUG
-        if let path = UserDefaults.standard.string(forKey: "ShioriSaveSyncRoot") {
-            return URL(fileURLWithPath: path, isDirectory: true)
+    #if !os(tvOS)
+    static let folderKey = "SaveSync.folder"
+
+    struct Folder: Codable {
+        let name: String
+        let bookmark: Data
+    }
+
+    /// Files grants access to the selected directory, including when the app is
+    /// signed without the original developer's iCloud container.
+    @concurrent static func selectFolder(_ url: URL) async throws -> Data {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let root = url.appending(path: "Shiori/Saves", directoryHint: .isDirectory)
+        try coordinate(writing: root, options: []) { try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true) }
+        let folder = Folder(name: url.lastPathComponent, bookmark: try url.bookmarkData(options: .minimalBookmark))
+        return try JSONEncoder().encode(folder)
+    }
+    #endif
+
+    /// The security scope must cover coordination, conflict handling and erasures too.
+    static func withRemoteRoot<T>(_ body: (URL?) throws -> T) throws -> T {
+        #if !os(tvOS)
+        if let data = UserDefaults.standard.data(forKey: folderKey) {
+            let folder = try JSONDecoder().decode(Folder.self, from: data)
+            var stale = false
+            let url = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard try url.checkResourceIsReachable() else { throw CocoaError(.fileReadNoSuchFile) }
+            if stale, let bookmark = try? url.bookmarkData(options: .minimalBookmark),
+               let updated = try? JSONEncoder().encode(Folder(name: url.lastPathComponent, bookmark: bookmark)),
+               UserDefaults.standard.data(forKey: folderKey) == data {
+                UserDefaults.standard.set(updated, forKey: folderKey)
+            }
+            return try body(url.appending(path: "Shiori/Saves", directoryHint: .isDirectory))
         }
         #endif
-        return FileManager.default.url(forUbiquityContainerIdentifier: containerIdentifier)?
+        #if DEBUG
+        if let path = UserDefaults.standard.string(forKey: "ShioriSaveSyncRoot") {
+            return try body(URL(fileURLWithPath: path, isDirectory: true))
+        }
+        #endif
+        let root = FileManager.default.url(forUbiquityContainerIdentifier: containerIdentifier)?
             .appendingPathComponent("Saves", isDirectory: true)
+        return try body(root)
     }
 
     /// Syncs `local` (a game's `saves/`) with `remote` (`Saves/<appid>/`).

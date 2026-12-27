@@ -32,3 +32,11 @@ void shiori_renpy_controller_axis(int axis, int value);
 
 /// True while `shiori_renpy_run` is executing.
 int shiori_renpy_is_running(void);
+
+#include <TargetConditionals.h>
+#if TARGET_OS_VISION
+@class UIWindowScene, UIWindow;
+UIWindow *shiori_vision_game_window(void);
+void shiori_vision_bind_scene(UIWindowScene *scene);
+void shiori_vision_control(int action);
+#endif

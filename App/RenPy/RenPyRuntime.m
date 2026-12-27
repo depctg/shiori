@@ -613,7 +613,7 @@ static void ShowCover(void) {
 /// Lets the turn to landscape finish before Python starts: Python blocks the main thread
 /// for a second or two, which would freeze the rotation halfway.
 static void FinishRotation(void) {
-#if TARGET_OS_TV
+#if TARGET_OS_TV || TARGET_OS_VISION
     [CATransaction flush]; // A TV doesn't rotate.
 #else
     UIWindowScene *scene = ActiveWindowScene();
@@ -755,7 +755,26 @@ static void WatchForFirstFrame(void) {
 static void RestoreGameLayout(void);
 static void FitGameViews(BOOL makeKey);
 
+#if TARGET_OS_VISION
+static __weak UIWindowScene *visionGameScene;
+UIWindow *shiori_vision_game_window(void) { return gameWindow; }
+void shiori_vision_bind_scene(UIWindowScene *scene) { visionGameScene = scene; }
+
+void shiori_vision_control(int action) {
+    if (action == 0) PressKey(ScancodeEscape);
+    else QueueGesture(action, @"visionOS control");
+}
+
+__attribute__((visibility("default"), used)) void shiori_renpy_screen_size(int width, int height) {
+    [NSNotificationCenter.defaultCenter postNotificationName:@"ShioriGameSize"
+        object:[NSValue valueWithCGSize:CGSizeMake(width, height)]];
+}
+#endif
+
 static UIWindowScene *ActiveWindowScene(void) {
+#if TARGET_OS_VISION
+    return visionGameScene;
+#else
     UIWindowScene *fallback = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -763,6 +782,7 @@ static UIWindowScene *ActiveWindowScene(void) {
         fallback = (UIWindowScene *)scene;
     }
     return fallback;
+#endif
 }
 
 /// SDL 2.0.20 creates its UIWindow with -initWithFrame:, which in a scene-based app
@@ -798,17 +818,19 @@ static void AttachSDLWindowsToScene(void) {
 /// While a game runs it is the only thing on screen: hide the SwiftUI window, which would
 /// otherwise show beside or through SDL's after a rotation.
 static void HideHubWindows(void) {
+#if !TARGET_OS_VISION
     UIWindow *game = gameWindow;
     if (!game || !game.windowScene) return;
     for (UIWindow *window in game.windowScene.windows) {
         if (window != game && window != coverWindow) window.hidden = YES;
     }
+#endif
 }
 
 /// Visual novels are landscape; ask the scene to rotate rather than letterboxing a
 /// 16:9 game into a portrait phone screen.
 static void RequestLandscape(void) {
-#if !TARGET_OS_TV
+#if !TARGET_OS_TV && !TARGET_OS_VISION
     UIWindowScene *scene = ActiveWindowScene();
     if (!scene) return;
     if (@available(iOS 16.0, *)) {

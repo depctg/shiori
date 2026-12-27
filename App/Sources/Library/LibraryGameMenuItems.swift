@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// The menu items a game offers wherever it's shown in the library (context menus, Home's
@@ -28,7 +28,6 @@ struct LibraryGameMenuItems: View {
             Button("Open Folder in Files", systemImage: "folder", action: openFolder)
         case .notInstalled:
             Button("Download", systemImage: "arrow.down.circle", action: download)
-            Button("Move to This Device", systemImage: "internaldrive") { games.download(game, move: true) }
         case .preparing, .downloading, .queued:
             Button("Pause Download", systemImage: "pause", action: pause)
         case .paused, .failed:

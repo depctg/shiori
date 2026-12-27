@@ -295,7 +295,7 @@ final class LucaGameViewController: UIViewController, UIGestureRecognizerDelegat
         displayLink = link
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     override var canBecomeFirstResponder: Bool { true }
 
     /// The PC's keys: Enter and Space read on (or press the button the arrows picked), the
@@ -540,12 +540,14 @@ final class LucaGameViewController: UIViewController, UIGestureRecognizerDelegat
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        #if os(iOS)
+        #if !os(tvOS)
         // Keys from a hardware keyboard come here, not to UIKit (Escape would close the cover).
         becomeFirstResponder()
         #endif
+        #if !os(tvOS)
         #if os(iOS)
         OrientationLock.set(.landscape, in: view.window?.windowScene)
+        #endif
         #endif
     }
 
@@ -559,7 +561,7 @@ final class LucaGameViewController: UIViewController, UIGestureRecognizerDelegat
         CATransaction.setDisableActions(true)
         if let renderer {
             renderer.layer.frame = frame
-            let screen = view.window?.screen.scale ?? UIScreen.main.scale
+            let screen = view.traitCollection.displayScale
             renderer.layer.contentsScale = screen
             renderer.layer.drawableSize = CGSize(width: frame.width * screen, height: frame.height * screen)
         }
@@ -1152,7 +1154,7 @@ final class LucaGameViewController: UIViewController, UIGestureRecognizerDelegat
 
     /// Taps on the choice banners (and other controls) go to them, not to reading on.
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        #if os(iOS)
+        #if !os(tvOS)
         if !touch.isPointer { pointerHovering = false }
         #endif
         var view = touch.view
@@ -1225,7 +1227,7 @@ final class LucaGameViewController: UIViewController, UIGestureRecognizerDelegat
         systemMenu = menu
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     private var scrolledBack = false
 
     /// Scrolling up (the wheel turned back) opens the Message Log once per gesture.
@@ -1296,22 +1298,24 @@ final class LucaGameViewController: UIViewController, UIGestureRecognizerDelegat
         let alert = UIAlertController(title: "Leave the game?", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Leave", style: .destructive) { [weak self] _ in self?.leave() })
         alert.addAction(UIAlertAction(title: "Keep Playing", style: .cancel))
-        #if os(iOS)
+        #if !os(tvOS)
         leaveAlert = alert
         #endif
         present(alert, animated: true)
     }
 
-    private func leave() {
+    func leave() {
         guard !leaving else { return }
         savePlace(reason: "leaving the game")
         leaving = true
         displayLink?.invalidate()
         displayLink = nil
         audio.stopAll()
-        #if os(iOS)
+        #if !os(tvOS)
         ControllerInput.gameReceiver = nil
+        #if os(iOS)
         OrientationLock.set(.all, in: view.window?.windowScene)
+        #endif
         #endif
         onExit()
     }
@@ -1647,7 +1651,7 @@ final class LucaGameViewController: UIViewController, UIGestureRecognizerDelegat
     }
 }
 
-#if os(iOS)
+#if !os(tvOS)
 extension LucaGameViewController: UIPointerInteractionDelegate {
     /// The iPad pointer hides while the game's own cursor draws in its place.
     func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
@@ -1714,7 +1718,7 @@ private final class LucaChoiceBanner: UIControl {
         self.images = images
         self.action = action
         super.init(frame: .zero)
-        #if os(iOS)
+        #if !os(tvOS)
         highlightsOnHover()
         #endif
         background.contentMode = .scaleToFill
@@ -1843,7 +1847,7 @@ struct LucaGameView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: LucaGameViewController, context: Context) {}
 }
 
-#if os(iOS)
+#if !os(tvOS)
 /// Laptop mode's trackpad and controls: Luca's screens are Shiori's own controls, so the
 /// pointer lights them as a trackpad's does and a click presses the one under it.
 extension LucaGameViewController: LaptopInput {

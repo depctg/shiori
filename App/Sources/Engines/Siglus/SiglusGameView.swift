@@ -101,7 +101,7 @@ final class SiglusGameViewController: UIViewController {
         // touch), up is auto, which Siglus games keep on their own window button.
         view.addSwipe(.right, fingers: 2, target: self, action: #selector(swipedSkip)).delaysTouchesBegan = true
         view.addSwipe(.up, fingers: 2, target: self, action: #selector(swipedAuto)).delaysTouchesBegan = true
-        #if os(iOS)
+        #if !os(tvOS)
         // Fingers only, so a trackpad's clicks aren't held back; the trackpad plays like the
         // PC's mouse: hover moves it, a secondary click is the right button, scrolling turns
         // the wheel.
@@ -128,7 +128,7 @@ final class SiglusGameViewController: UIViewController {
 
     private var audioWatcher: AudioOutputWatcher?
 
-    #if os(iOS)
+    #if !os(tvOS)
     override var canBecomeFirstResponder: Bool { true }
 
     /// A hardware keyboard's keys go to the engine as the PC's (Escape, Enter, Space, arrows,
@@ -155,7 +155,7 @@ final class SiglusGameViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        #if os(iOS)
+        #if !os(tvOS)
         // Keys from a hardware keyboard come here, not to UIKit (Escape would close the cover).
         becomeFirstResponder()
         #endif
@@ -167,7 +167,7 @@ final class SiglusGameViewController: UIViewController {
         super.viewDidLayoutSubviews()
         let size = view.bounds.size
         guard size.width > 0, size.height > 0 else { return }
-        let screenScale = Double(view.window?.screen.scale ?? UIScreen.main.scale)
+        let screenScale = Double(view.traitCollection.displayScale)
         view.contentScaleFactor = screenScale
         metalLayer.contentsScale = screenScale
         let width = UInt32(max(1, (size.width * screenScale).rounded()))
@@ -217,6 +217,9 @@ final class SiglusGameViewController: UIViewController {
         var width: UInt32 = 1280, height: UInt32 = 720
         siglus_ios_logical_size(handle, &width, &height)
         logicalSize = CGSize(width: Int(max(1, width)), height: Int(max(1, height)))
+        #if os(visionOS)
+        VisionGameScene.shared.update(logicalSize)
+        #endif
         applyViewport()
         siglus_ios_set_native_messagebox_callback(handle, siglusMessagebox, Unmanaged.passUnretained(self).toOpaque())
         SiglusRuntime.log.notice("Started \(self.gameFolder.lastPathComponent, privacy: .public) at \(width)x\(height)")
@@ -243,7 +246,7 @@ final class SiglusGameViewController: UIViewController {
             return
         }
         steps += 1
-        #if os(iOS)
+        #if !os(tvOS)
         if enginePointerMode != pointerHovering {
             enginePointerMode = pointerHovering
             siglus_ios_set_pointer_mode(handle, pointerHovering ? 1 : 0)
@@ -319,7 +322,7 @@ final class SiglusGameViewController: UIViewController {
             return
         }
         guard pointerTouch == nil, let touch = touches.first, (event?.allTouches?.count ?? 1) == 1 else { return }
-        #if os(iOS)
+        #if !os(tvOS)
         // A trackpad's click turns pointer mode on too (hover may not have come first).
         pointerHovering = touch.isPointer
         PointerLog.write("siglus touch \(touch.type.rawValue) buttons \(event?.buttonMask.rawValue ?? 0)")
@@ -366,7 +369,7 @@ final class SiglusGameViewController: UIViewController {
         pressRightButton(handle)
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
         if recognizer.state == .began { PointerLog.write("siglus hover began") }
         guard pointerTouch == nil, recognizer.state == .began || recognizer.state == .changed else { return }
@@ -600,7 +603,7 @@ final class SiglusGameViewController: UIViewController {
         present(alert, animated: true)
     }
 
-    private func leave() {
+    func leave() {
         guard !leaving else { return }
         leaving = true
         displayLink?.invalidate()
@@ -679,7 +682,9 @@ final class SiglusGameViewController: UIViewController {
     }
 
     private func requestOrientations(_ mask: UIInterfaceOrientationMask) {
+        #if os(iOS)
         OrientationLock.set(mask, in: view.window?.windowScene)
+        #endif
     }
 }
 
@@ -713,7 +718,7 @@ struct SiglusGameView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SiglusGameViewController, context: Context) {}
 }
 
-#if os(iOS)
+#if !os(tvOS)
 extension SiglusGameViewController: UIPointerInteractionDelegate {
     /// The iPad pointer hides while the game draws its own cursor (Gameexe #MOUSE_CURSOR),
     /// as the PC build hides Windows's.
@@ -728,7 +733,7 @@ extension SiglusGameViewController: UIPointerInteractionDelegate {
 }
 #endif
 
-#if os(iOS)
+#if !os(tvOS)
 /// Laptop mode's trackpad and controls, as the PC's mouse and the shared gestures.
 extension SiglusGameViewController: LaptopInput {
     /// Pointer mode, as for a trackpad: the game draws its own cursor where it has one.

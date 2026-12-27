@@ -192,12 +192,15 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
                 }
             }
             stageLayer.bounds = CGRect(x: 0, y: 0, width: player.stage.width, height: player.stage.height)
+            #if os(visionOS)
+            VisionGameScene.shared.update(stageLayer.bounds.size)
+            #endif
             metalLayer.frame = stageLayer.bounds
             try player.start()
         } catch {
             NSLog("Artemis: couldn't start: %@", String(describing: error))
         }
-        #if os(iOS)
+        #if !os(tvOS)
         // The engine reads keyboard, mouse and touch only, so the pad plays the mouse: the left
         // stick moves a pointer, the d-pad jumps it between buttons, A clicks (see `pad(_:)`).
         stickPointer.attach(to: view)
@@ -232,7 +235,7 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
                 RunLoop.main.add(timer, forMode: .common)
                 continue
             }
-            #if os(iOS)
+            #if !os(tvOS)
             // `seconds:key-down`, `seconds:pad-a` (`pad-rb` holds for a second): the keys and
             // the pad, to check them in the simulator.
             if parts.count == 2, let delay = Double(parts[0]), let input = DebugInput(String(parts[1])) {
@@ -263,7 +266,7 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
         frame()
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     override var canBecomeFirstResponder: Bool { true }
 
     /// The PC's keys: Enter and Space read on (or press the button the arrows picked), the
@@ -458,18 +461,20 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        #if os(iOS)
+        #if !os(tvOS)
         // Keys from a hardware keyboard come here, not to UIKit (Escape would close the cover).
         becomeFirstResponder()
         #endif
-        #if os(iOS)
+        #if !os(tvOS)
         requestOrientations(.landscape)
         #endif
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     private func requestOrientations(_ mask: UIInterfaceOrientationMask) {
+        #if os(iOS)
         OrientationLock.set(mask, in: view.window?.windowScene)
+        #endif
     }
     #endif
 
@@ -488,7 +493,7 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
         softwareVideoLayer?.frame = view.bounds
         CATransaction.commit()
         // Draw at the screen's pixels: textures and text at the new size.
-        let pixels = scale * (view.window?.screen.scale ?? 2)
+        let pixels = scale * view.traitCollection.displayScale
         let width = Int((player.stage.width * pixels).rounded()), height = Int((player.stage.height * pixels).rounded())
         if metalLayer.drawableSize != CGSize(width: width, height: height) || stageTexture == nil {
             metalLayer.drawableSize = CGSize(width: width, height: height)
@@ -659,7 +664,7 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
         let alert = UIAlertController(title: "Leave the game?", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Keep Playing", style: .cancel))
         alert.addAction(UIAlertAction(title: "Leave", style: .destructive) { [weak self] _ in self?.leave() })
-        #if os(iOS)
+        #if !os(tvOS)
         leaveAlert = alert
         #endif
         present(alert, animated: true)
@@ -746,7 +751,7 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
         let text = UITextView(frame: container.bounds.insetBy(dx: max(24, view.safeAreaInsets.left), dy: 20))
         text.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         text.backgroundColor = .clear
-        #if os(iOS)
+        #if !os(tvOS)
         text.isEditable = false
         #endif
         text.isSelectable = false
@@ -788,7 +793,7 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
 
     /// The trackpad's scroll recognizer, which isn't a drag (gestureRecognizerShouldBegin).
     private var scrollRecognizer: UIPanGestureRecognizer?
-    #if os(iOS)
+    #if !os(tvOS)
     private var scrolledBack = false
 
     @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
@@ -855,14 +860,14 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
         present(alert, animated: true)
     }
 
-    private func leave() {
+    func leave() {
         player?.saveGlobals()
         displayLink?.invalidate()
         displayLink = nil
         audio.stopAll()
         ControllerInput.unsupportedGame = nil
         ControllerInput.gameReceiver = nil
-        #if os(iOS)
+        #if !os(tvOS)
         requestOrientations(.all)
         #endif
         onExit()
@@ -897,7 +902,9 @@ final class ArtemisGameViewController: UIViewController, ArtemisMediaDelegate, U
     #else
     private static let noticeBlur = UIBlurEffect.Style.systemThinMaterialDark
     func vibrate() {
+        #if os(iOS)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        #endif
     }
 
     func copyToClipboard(_ text: String) {
@@ -1036,7 +1043,7 @@ struct ArtemisGameView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: ArtemisGameViewController, context: Context) {}
 }
 
-#if os(iOS)
+#if !os(tvOS)
 /// Laptop mode's trackpad and controls, as the PC's mouse and the shared gestures.
 extension ArtemisGameViewController: LaptopInput {
     func laptopPointer(at point: CGPoint) -> Bool {

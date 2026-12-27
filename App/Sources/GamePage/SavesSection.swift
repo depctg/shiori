@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// Your progress: when you last played or saved, how many saves there are, and where they
@@ -27,7 +27,7 @@ struct SavesSection: View {
             saveCountRow
             GamePageRow {
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle(isOn: $iCloud) { Label("iCloud", systemImage: "icloud") }
+                    Toggle(isOn: $iCloud) { Label("Sync Saves", systemImage: "arrow.triangle.2.circlepath.icloud") }
                     if iCloud {
                         Text(GameText.sync(games.saveSync[appID]))
                             .font(.footnote)
@@ -109,7 +109,7 @@ struct SavesSection: View {
     }
 
     private var eraseMessage: String {
-        "Saves, settings and read text are erased here, in iCloud and on your other devices."
+        "Saves, settings and read text are erased here, in the sync folder and on your other devices."
     }
 
     private func erase() {

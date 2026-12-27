@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -137,7 +137,9 @@ struct GameDetailView: View {
                 .padding(.horizontal, GamePageMetrics.wideMargin)
                 .padding(.bottom, 40)
             }
+            #if os(iOS)
             .scrollEdgeEffectStyle(.soft, for: .top)
+            #endif
         }
     }
 
@@ -179,8 +181,10 @@ struct GameDetailView: View {
             width = size.width
         }
         .ignoresSafeArea(edges: .top)
+        #if os(iOS)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .scrollEdgeEffectHidden(!pastBanner, for: .top)
+        #endif
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top > bannerHeight - 40
         } action: { _, past in
@@ -204,11 +208,15 @@ struct GameDetailView: View {
 /// The navigation bar keeps its size while the page scrolls (iOS 27's minimization off).
 private struct BarStaysOnScroll: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(visionOS)
+        content
+        #else
         if #available(iOS 27.0, *) {
             content.toolbarMinimizationBehavior(.never, for: .navigationBar)
         } else {
             content
         }
+        #endif
     }
 }
 #endif

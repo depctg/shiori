@@ -22,7 +22,7 @@ struct PatchListSection: View {
     @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(\.openURL) private var openURL
-    #if os(iOS)
+    #if !os(tvOS)
     private var denpasoft: DenpasoftAccount { .shared }
     #endif
     /// The question being asked: install (or update) a patch, or remove it. One dialog, since
@@ -78,7 +78,7 @@ struct PatchListSection: View {
         }
         .onChange(of: installer.installed[appID]) { onChange() }
         .onChange(of: hasContent, initial: true) { _, has in onContentChange(has) }
-        #if os(iOS)
+        #if !os(tvOS)
         .task(id: patches.contains { denpasoftProduct($0) != nil }) {
             if patches.contains(where: { denpasoftProduct($0) != nil }) { await denpasoft.refresh() }
         }
@@ -148,7 +148,7 @@ struct PatchListSection: View {
                 action(patch)
             }
             badges(patch)
-            #if os(iOS)
+            #if !os(tvOS)
             if let url = denpasoftProduct(patch), denpasoft.isSignedIn {
                 let files = denpasoft.downloads(forProductURL: url)
                 if let installed = installedVersion(patch)?.version, files.count > 1 {
@@ -209,7 +209,7 @@ struct PatchListSection: View {
                 .patchButtonStyle().font(.caption)
                 .disabled(busy)
         } else if let denpasoftURL = denpasoftProduct(patch) {
-            #if os(iOS)
+            #if !os(tvOS)
             let files = denpasoft.isSignedIn ? denpasoft.downloads(forProductURL: denpasoftURL) : []
             if !gameInstalled, !files.isEmpty {
                 // Claimed already: it installs from here once the game is downloaded.
@@ -320,7 +320,7 @@ struct PatchListSection: View {
         }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     private func fileLabel(_ file: DenpasoftAccount.Download, index: Int) -> String {
         if !file.fileName.isEmpty { return file.fileName }
         if !file.productName.isEmpty { return "\(file.productName) (file \(index + 1))" }

@@ -1,3 +1,4 @@
+#import "RenPyRuntime.h"
 #include <stdio.h>
 
 @import UIKit;
@@ -34,10 +35,14 @@
         return nil;
     }
 
+    #if TARGET_OS_VISION
+    window = shiori_vision_game_window();
+    #else
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wdeprecated"
     window = [[ UIApplication sharedApplication] keyWindow];
     #pragma clang diagnostic pop
+    #endif
 
     NSString *string = [NSString stringWithUTF8String: fn];
     NSURL *url = [ NSURL fileURLWithPath: string ];

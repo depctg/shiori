@@ -26,7 +26,7 @@ final class LucaManualViewController: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    #if os(iOS)
+    #if !os(tvOS)
     override var prefersStatusBarHidden: Bool { true }
     #endif
 

@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 import UIKit
 
@@ -22,6 +22,7 @@ protocol LaptopInput: UIViewController {
     /// Opens the backlog, or closes it when it's open.
     func laptopBacklog()
     func laptopLeave()
+    func leave()
     /// What the right button does in this engine, for the control that sends it: the game's
     /// menu in most, hiding the text box in KiriKiri's.
     var laptopSecondaryControl: LaptopPad.Control { get }
@@ -92,6 +93,7 @@ final class LaptopPad {
     func leave() { game?.laptopLeave() }
 }
 
+#if os(iOS)
 /// The fold across the middle of a window held upright, with the hinge bent: the laptop
 /// posture. Nil otherwise (a phone, an iPad, the Duo closed, opened flat, or opened as a book).
 enum LaptopFold {
@@ -323,6 +325,8 @@ private struct LaptopTrackpad: UIViewRepresentable {
         }
     }
 }
+
+#endif
 
 extension UIView {
     /// The control under `point`, for a click that should press it (Shiori-drawn screens).

@@ -243,7 +243,7 @@ private final class LucaTitleWord: UIControl {
 
     init(normal: CGImage?, lit: CGImage?, glow: CGImage?) {
         super.init(frame: .zero)
-        #if os(iOS)
+        #if !os(tvOS)
         highlightsOnHover()
         #endif
         normalView.image = normal.map { UIImage(cgImage: $0) }

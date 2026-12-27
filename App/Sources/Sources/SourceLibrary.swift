@@ -30,7 +30,7 @@ enum GameLocation: Codable, Equatable, Sendable {
         }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     static func selection(_ url: URL) throws -> Self {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -45,7 +45,7 @@ enum GameLocation: Codable, Equatable, Sendable {
         case let .local(folder):
             return URL.shioriDocuments.appending(path: "Games").appending(component: folder).appending(path: "base")
         case let .files(bookmark, _, _):
-            #if os(iOS)
+            #if !os(tvOS)
             var stale = false
             return try URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
             #else
@@ -107,7 +107,7 @@ final class SourceLibrary {
 
     func source(_ id: UInt32) -> GameSource? { entries.first { $0.id == id } }
 
-    #if os(iOS)
+    #if !os(tvOS)
     func add(_ url: URL, location: GameLocation, gameID: UInt32, size: UInt64, replacing id: UInt32?) throws -> UInt32 {
         let path = url.standardizedFileURL.path
         let existing = entries.first { (try? $0.location.resolve().standardizedFileURL.path) == path }

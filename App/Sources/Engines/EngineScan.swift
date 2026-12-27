@@ -115,7 +115,7 @@ final class EngineScanStore {
 
     func result(for appID: UInt32) -> EngineScanResult? { results[appID] }
 
-    #if os(iOS)
+    #if !os(tvOS)
     /// Read the layout once for both the library ID and the original detector.
     func add(_ url: URL, replacing: UInt32?) async throws -> UInt32 {
         let location = try GameLocation.selection(url)

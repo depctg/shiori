@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -30,7 +30,7 @@ struct SourcesView: View {
             } header: {
                 Text("Files")
             } footer: {
-                Text("Select one ZIP or folder per game. Download keeps the link to Files. Move makes the installed copy the source and leaves the original in Files.")
+                Text("Select one ZIP or folder per game. Download installs a copy and keeps the original linked in Files.")
             }
             if !sources.entries.isEmpty {
                 Section("Game Sources") {
@@ -104,7 +104,6 @@ struct SourcesView: View {
             }
             if stage == .notInstalled {
                 Button("Download", systemImage: "arrow.down.circle") { games.download(game) }
-                Button("Move to This Device", systemImage: "internaldrive") { games.download(game, move: true) }
             }
             Button("Check Engine Again", systemImage: "magnifyingglass") { scans.scan([game.id], force: true) }
             if [.notInstalled, .paused, .failed, .installed].contains(stage) {
@@ -116,12 +115,6 @@ struct SourcesView: View {
             if stage == .notInstalled {
                 Button("Remove Source", systemImage: "trash", role: .destructive) {
                     do { try sources.remove(game.id) } catch { self.error = error.localizedDescription }
-                }
-            } else if stage == .installed, !source.location.isLocal {
-                Button("Use Local Copy", systemImage: "internaldrive") {
-                    var local = source
-                    local.location = .local(folder: games.folder(appID: game.id, name: game.name).lastPathComponent)
-                    do { try sources.update(local) } catch { self.error = error.localizedDescription }
                 }
             }
         } label: {

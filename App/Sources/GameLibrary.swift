@@ -88,7 +88,6 @@ final class GameLibrary {
     private(set) var verifyReports: [UInt32: VerifyReport] = [:]
 
     private let sources: SourceLibrary
-    private var moves: Set<UInt32> = []
     private var tasks: [UInt32: Task<Void, Never>] = [:]
     /// The game downloading now, and the ones waiting behind it.
     private(set) var activeDownload: UInt32?
@@ -228,9 +227,7 @@ final class GameLibrary {
         for name in (try? fm.contentsOfDirectory(atPath: Self.installsDirectory.path)) ?? [] {
             guard let appID = UInt32(name), statuses[appID] == nil else { continue }
             let pending = Self.installsDirectory.appending(path: name).appending(path: "transfer.json")
-            guard sources.source(appID) != nil, let data = try? Data(contentsOf: pending),
-                  let move = try? JSONDecoder().decode(Bool.self, from: data) else { continue }
-            if move { moves.insert(appID) }
+            guard sources.source(appID) != nil, fm.fileExists(atPath: pending.path) else { continue }
             statuses[appID] = .paused(nil)
         }
     }
@@ -261,9 +258,8 @@ final class GameLibrary {
     // MARK: - Download
 
     /// Starts or resumes downloading the game into its folder.
-    func download(_ game: LibraryGame, move: Bool = false) {
+    func download(_ game: LibraryGame) {
         guard stage(for: game.appID) == .notInstalled else { return }
-        if move { moves.insert(game.appID) }
         startDownload(appID: game.appID, name: game.name)
     }
 
@@ -292,18 +288,12 @@ final class GameLibrary {
             do {
                 guard !source.location.isLocal else { throw CocoaError(.fileReadNoSuchFile) }
                 try Self.prepareFolder(folder)
-                let move = moves.contains(appID)
-                let size = try await install.copy(from: source.location, move: move) { progress in
+                let size = try await install.copy(from: source.location) { progress in
                     Task { @MainActor in self.report(progress, for: appID) }
                 }
                 do {
                     let record = try await Self.finish(appID: appID, name: name, folder: folder, install: install, size: size)
-                    if move, var current = sources.source(appID) {
-                        current.location = .local(folder: folder.lastPathComponent)
-                        try sources.update(current)
-                    }
                     statuses[appID] = .installed(record)
-                    moves.remove(appID)
                     try? FileManager.default.removeItem(at: install.pending)
                 } catch {
                     try? FileManager.default.removeItem(at: install.root)
@@ -460,7 +450,7 @@ final class GameLibrary {
 
         var label: String {
             switch self {
-            case .iCloud: "Getting iCloud saves…"
+            case .iCloud: "Syncing saves…"
             case .starting: "Starting…"
             }
         }
@@ -656,6 +646,7 @@ final class GameLibrary {
         // The game never started: nothing to sync, and the app can carry on.
         if status == RenPyEngine.notStarted || status == RenPyEngine.runtimeNotLoaded {
             shiori_renpy_restore_hub()
+            playingAppID = nil
             launchFailure = RenPyEngine.lastSessionError()
                 ?? (status == RenPyEngine.runtimeNotLoaded ? "The game engine couldn't load." : "The game couldn't start.")
             log.error("Ren'Py didn't start (status \(status)): \(self.launchFailure ?? "", privacy: .public)")
@@ -725,16 +716,20 @@ final class GameLibrary {
     }
 
     private nonisolated static func syncNow(appID: UInt32, saves: URL, direction: SaveSync.Direction) -> Result<SaveSync.Result, Error> {
-        guard let root = SaveSync.remoteRoot() else { return .failure(SaveSync.Error.unavailable) }
-        let remote = root.appendingPathComponent(String(appID), isDirectory: true)
-        // Before anything moves: the files the removed "pick up where you left off" left behind.
-        let removed = ResumeLeftovers.removeOnce(appID: appID, local: saves, remote: remote)
-        if !removed.isEmpty { NSLog("Saves %u: removed Shiori's old resume files %@", appID, removed.joined(separator: ", ")) }
-        // Another device erased this game's saves: set this one's aside before they upload again.
-        if let backup = try? SaveSync.applyErase(appID: appID, local: saves, root: root) {
-            NSLog("Saves %u: erased on another device, moved to %@", appID, backup.path)
+        Result {
+            try SaveSync.withRemoteRoot { root in
+                guard let root else { throw SaveSync.Error.unavailable }
+                let remote = root.appendingPathComponent(String(appID), isDirectory: true)
+                // Before anything moves: the files the removed "pick up where you left off" left behind.
+                let removed = ResumeLeftovers.removeOnce(appID: appID, local: saves, remote: remote)
+                if !removed.isEmpty { NSLog("Saves %u: removed Shiori's old resume files %@", appID, removed.joined(separator: ", ")) }
+                // Another device erased this game's saves: set this one's aside before they upload again.
+                if let backup = try? SaveSync.applyErase(appID: appID, local: saves, root: root) {
+                    NSLog("Saves %u: erased on another device, moved to %@", appID, backup.path)
+                }
+                return try SaveSync.sync(local: saves, remote: remote, direction: direction)
+            }
         }
-        return Result { try SaveSync.sync(local: saves, remote: remote, direction: direction) }
     }
 
     /// Erases a game's saves for a fresh start: this device's move to a backup, and the iCloud
@@ -743,7 +738,7 @@ final class GameLibrary {
         guard runningGameAppID != appID, let saves = savesFolder(appID) else { return }
         if let running = syncTasks[appID] { await running.value }
         let backup = try await Task.detached(priority: .userInitiated) {
-            try SaveSync.erase(appID: appID, local: saves, root: SaveSync.remoteRoot())
+            try SaveSync.withRemoteRoot { try SaveSync.erase(appID: appID, local: saves, root: $0) }
         }.value
         saveSync[appID] = nil
         log.notice("Saves \(appID): erased\(backup.map { ", backup in \($0.path)" } ?? "", privacy: .private)")
@@ -841,9 +836,49 @@ final class GameLibrary {
         }
     }
 
-    /// Hands the app over to the game. Never returns: the app exits when the game quits.
+    #if os(visionOS)
+    // SDL must create its window in the new scene, never the library's scene.
+    @ObservationIgnored private var pendingLaunch: (@MainActor () -> Void)?
+
+    func attachGameScene(_ scene: UIWindowScene) {
+        guard let pendingLaunch else { return }
+        self.pendingLaunch = nil
+        launching = nil
+        shiori_vision_bind_scene(scene)
+        RunLoop.main.perform(inModes: [.default]) { pendingLaunch() }
+    }
+
+    func closeGameWindow(appID: UInt32) {
+        guard runningGameAppID == appID, endingSession == nil else { return }
+        if pendingLaunch != nil {
+            pendingLaunch = nil
+            playingAppID = nil
+            launching = nil
+        } else if playingAppID != nil {
+            // Ren'Py can't restart in-process. Ask it to quit so it flushes saves,
+            // even when the user closed the scene without its confirmation sheet.
+            shiori_vision_control(5)
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                guard playingAppID == appID, endingSession == nil else { return }
+                pushRunningGameSaves()
+                exit(0)
+            }
+        } else {
+            LaptopPad.shared.game?.leave()
+            // The user may close the window while the launch cover is still up.
+            artemisSession = nil
+            kirikiriSession = nil
+            siglusSession = nil
+            lucaSession = nil
+            catSystemSession = nil
+        }
+    }
+    #endif
+
+    /// Hands the app over to the game. Ren'Py exits the app when the game quits.
     func play(appID: UInt32) {
-        guard playBlocker(appID: appID) == nil, tasks[appID] == nil, launching == nil,
+        guard runningGameAppID == nil, playBlocker(appID: appID) == nil, tasks[appID] == nil, launching == nil,
               case let .installed(record) = statuses[appID], let engine = record.engine
         else { return }
         let entry = sources.source(appID)?.game
@@ -895,7 +930,11 @@ final class GameLibrary {
         }
         let saves = folder.appendingPathComponent("saves", isDirectory: true)
         try? FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
+        #if os(visionOS)
+        launching = (appID, .iCloud)
+        #else
         playingAppID = appID
+        #endif
         let coverFolder = Self.runtimeCache(appID: appID).appendingPathComponent("cover", isDirectory: true)
         Task {
             // The launch cover's art downloads while saves sync (usually from URLCache).
@@ -914,14 +953,20 @@ final class GameLibrary {
             // Start from a run-loop block, not the main dispatch queue: the game runs inside
             // this call for as long as it plays, and SDL's nested run loop can only drain the
             // main queue (main-actor tasks, timers) if we aren't already occupying it.
-            RunLoop.main.perform(inModes: [.default]) {
+            let launch: @MainActor () -> Void = {
                 #if os(iOS)
                 PlayerReports.shared.started(appID: appID, name: record.name, engine: engine.engine, engineVersion: engine.version)
                 #endif
                 let status = RenPyEngine.launch(appID: appID, gameFolder: folder, match: engine, saves: saves,
                                                 cache: Self.runtimeCache(appID: appID))
-                MainActor.assumeIsolated { self.gameEnded(appID: appID, status: status) }
+                self.gameEnded(appID: appID, status: status)
             }
+            #if os(visionOS)
+            pendingLaunch = launch
+            playingAppID = appID
+            #else
+            RunLoop.main.perform(inModes: [.default]) { launch() }
+            #endif
         }
     }
 
@@ -1030,7 +1075,6 @@ final class GameLibrary {
     private func performDelete(appID: UInt32, name: String) {
         let folder = folder(appID: appID, name: name)
         try? FileManager.default.removeItem(at: install(appID: appID, folder: folder).stateDirectory)
-        moves.remove(appID)
         try? FileManager.default.removeItem(at: Self.runtimeCache(appID: appID))
         try? FileManager.default.removeItem(at: folder)
         if sources.source(appID)?.location.isLocal == true {

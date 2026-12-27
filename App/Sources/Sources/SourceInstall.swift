@@ -49,11 +49,11 @@ struct SourceInstall: Sendable {
     private var manifest: URL { stateDirectory.appending(path: "files.json") }
     var pending: URL { stateDirectory.appending(path: "transfer.json") }
 
-    @concurrent func copy(from location: GameLocation, move: Bool,
+    @concurrent func copy(from location: GameLocation,
                           progress: @Sendable (DownloadProgress) -> Void) async throws -> UInt64 {
         let fm = FileManager.default
         try fm.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(move).write(to: pending, options: .atomic)
+        try Data("{}".utf8).write(to: pending, options: .atomic)
         var staging = stateDirectory.appending(path: "staging")
         let checkpoint = stateDirectory.appending(path: "paused.json")
         return try location.read { files in

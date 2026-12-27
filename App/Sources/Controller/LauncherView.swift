@@ -56,7 +56,7 @@ struct LauncherView: View {
         .animation(.smooth(duration: 0.2), value: menu?.id)
         .onAppear { pad.handler = handle }
         .onChange(of: filter) { selection = 0 }
-        #if os(iOS)
+        #if !os(tvOS)
         // (The launcher is iPhone and iPad only; the Apple TV has its own game page.)
         .sheet(item: $detail) { game in
             NavigationStack { GameDetailView(game: game) }
@@ -139,7 +139,11 @@ struct LauncherView: View {
                     .foregroundStyle(tab == filter ? .white : .secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
+                    #if os(visionOS)
+                    .background(tab == filter ? Color.white.opacity(0.2) : .clear, in: .capsule)
+                    #else
                     .glassEffect(tab == filter ? .regular.tint(.white.opacity(0.2)) : .identity, in: .capsule)
+                    #endif
             }
             Image(systemName: pad.symbol(for: .rightShoulder)).foregroundStyle(.secondary)
         }
@@ -314,9 +318,6 @@ struct LauncherView: View {
         if let label = secondaryLabel {
             items.append(.init(label, label == "Pause" ? "pause.fill" : "arrow.down.circle") { toggleDownload() })
         }
-        if status == .notInstalled {
-            items.append(.init("Move to This Device", "internaldrive") { games.download(game, move: true) })
-        }
         items.append(.init("Details", "info.circle") { detail = game })
         if status != .notInstalled {
             items.append(.init("Delete…", "trash", destructive: true) {
@@ -424,7 +425,11 @@ private struct LauncherMenuView: View {
             }
             .padding(22)
             .frame(maxWidth: 420)
+            #if os(visionOS)
+            .glassBackgroundEffect(in: .rect(cornerRadius: 26))
+            #else
             .glassEffect(.regular, in: .rect(cornerRadius: 26))
+            #endif
             .padding()
         }
     }

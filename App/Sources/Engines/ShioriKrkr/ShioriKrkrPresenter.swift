@@ -59,7 +59,7 @@ final class ShioriKrkrPresenter {
     }
 
     private func resize() {
-        let scale = view.window?.screen.scale ?? view.traitCollection.displayScale
+        let scale = view.traitCollection.displayScale
         layer.contentsScale = scale
         let size = CGSize(width: view.bounds.width * scale, height: view.bounds.height * scale)
         guard size != layer.drawableSize else { return }

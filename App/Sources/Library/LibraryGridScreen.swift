@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// A grid of games, sorted and filtered: the Visual Novels and Installed tabs, and on iPad's
@@ -93,7 +93,9 @@ struct LibraryGridScreen: View {
             }
             .refreshable { engineScans.scan(entries.map { $0.game.id }, force: true) }
             .navigationTitle(section.title)
+            #if os(iOS)
             .navigationSubtitle(subtitle(shown: shown.count, total: entries.count))
+            #endif
             .libraryDestinations()
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

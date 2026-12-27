@@ -12,7 +12,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "6.0"
     # Increment the patch version for every AltStore release.
-    MARKETING_VERSION: "0.1.1"
+    MARKETING_VERSION: "0.1.2"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   Kingfisher:
@@ -37,7 +37,7 @@ targets:
   Shiori:
     type: application
     platform: iOS
-    sources:
+    sources: &applicationSources
       - App/Sources
       - path: App/Resources
         excludes: ["SiglusFonts/**", "Acknowledgements/**"]
@@ -173,6 +173,70 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: App/RenPy/Shiori-Bridging-Header.h
         # MetalFX (KiriKiri upscaling) exists in the device SDK only.
         "OTHER_LDFLAGS[sdk=iphoneos*]": ["$(inherited)", "-framework", "MetalFX"]
+  ShioriVision:
+    type: application
+    platform: visionOS
+    deploymentTarget: "26.0"
+    sources: *applicationSources
+    info:
+      path: App/Vision/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        NSBluetoothAlwaysUsageDescription: Shiori uses Bluetooth to connect game controllers.
+        ITSAppUsesNonExemptEncryption: false
+    dependencies:
+      - package: ArtemisKit
+        product: ArtemisKit
+      - package: Kingfisher
+      - package: KiriKit
+        product: CKiriKit
+      - package: KiriKit
+        product: KiriKit
+      - framework: Vendor/vision/ShioriKrkr.xcframework
+        embed: true
+        link: false
+      - package: SiglusKit
+        product: CSiglus
+      - package: LucaKit
+        product: LucaKit
+      - package: CatSystemKit
+        product: CatSystemKit
+      - framework: Vendor/vision/ShioriSiglus.xcframework
+        embed: true
+      - framework: Vendor/vision/ShioriVPX.xcframework
+        embed: false
+      - framework: Vendor/vision/ShioriFFmpeg.xcframework
+        embed: false
+      - framework: Vendor/vision/RenPy8.xcframework
+        embed: true
+        link: false
+      - framework: Vendor/vision/RenPy7.xcframework
+        embed: true
+        link: false
+      - framework: Vendor/vision/MetalANGLE.xcframework
+        embed: true
+      - sdk: AudioToolbox.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreMotion.framework
+      - sdk: CoreServices.framework
+      - sdk: GameController.framework
+      - sdk: ImageIO.framework
+      - sdk: QuartzCore.framework
+      - sdk: StoreKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.owencramer.vnhub.visionos
+        PRODUCT_NAME: ShioriVision
+        ASSETCATALOG_COMPILER_APPICON_NAME: ShioriVision
+        INFOPLIST_KEY_CFBundleDisplayName: Shiori visionOS
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: App/RenPy/Shiori-Bridging-Header.h
   # Apple TV (Phase 15): the same app on tvOS, sharing the code. KiriKiri and Siglus, whose
   # native frameworks aren't built for tvOS yet, are left out; Ren'Py, Artemis and Luca play.
   ShioriTV:
@@ -255,6 +319,10 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         SWIFT_OBJC_BRIDGING_HEADER: App/RenPy/Shiori-Bridging-Header.h
 schemes:
+  ShioriVision:
+    build:
+      targets:
+        ShioriVision: all
   Shiori:
     build:
       targets:

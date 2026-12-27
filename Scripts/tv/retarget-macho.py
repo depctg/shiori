@@ -9,30 +9,37 @@ iPhone; the linker only refuses to mix platforms. Rewrites LC_BUILD_VERSION's pl
 (iOS 2 -> tvOS 3, iOS simulator 7 -> tvOS simulator 8) and minimum OS, and turns the older
 LC_VERSION_MIN_IPHONEOS into LC_VERSION_MIN_TVOS. Sizes never change.
 
-usage: retarget-macho.py device|simulator FILE...
+For visionOS, use vision-device or vision-simulator with LC_BUILD_VERSION archives.
+usage: retarget-macho.py [vision-]device|simulator FILE...
 """
 import struct, sys
 
 LC_BUILD_VERSION, LC_VERSION_MIN_IPHONEOS, LC_VERSION_MIN_TVOS = 0x32, 0x25, 0x2F
-PLATFORMS = {"device": {2: 3}, "simulator": {7: 8, 2: 8}}
-MINOS = 18 << 16  # tvOS 18.0
+PLATFORMS = {
+    "device": {2: 3}, "simulator": {7: 8, 2: 8},
+    "vision-device": {2: 11}, "vision-simulator": {7: 12},
+}
 
 
 def patch(buf, base, mapping):
     magic, _, _, _, ncmds, _, _, _ = struct.unpack_from("<IiiIIIII", buf, base)
     if magic != 0xFEEDFACF:
         return 0
+    vision = any(platform in (11, 12) for platform in mapping.values())
+    minimum = (26 if vision else 18) << 16
     off, changed = base + 32, 0
     for _ in range(ncmds):
         cmd, size = struct.unpack_from("<II", buf, off)
         if cmd == LC_BUILD_VERSION:
             platform = struct.unpack_from("<I", buf, off + 8)[0]
             if platform in mapping:
-                struct.pack_into("<II", buf, off + 8, mapping[platform], MINOS)
+                struct.pack_into("<II", buf, off + 8, mapping[platform], minimum)
                 changed += 1
         elif cmd == LC_VERSION_MIN_IPHONEOS:
+            if vision:
+                raise ValueError("visionOS needs an archive built with LC_BUILD_VERSION")
             struct.pack_into("<II", buf, off, LC_VERSION_MIN_TVOS, size)
-            struct.pack_into("<I", buf, off + 8, MINOS)
+            struct.pack_into("<I", buf, off + 8, minimum)
             changed += 1
         off += size
     return changed

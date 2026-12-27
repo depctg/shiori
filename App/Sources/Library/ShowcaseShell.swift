@@ -2,7 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-#if os(iOS)
+#if !os(tvOS)
 import SwiftUI
 
 /// The library on iPhone and iPad (design A, "Showcase", Phase 18): a Liquid Glass tab bar
@@ -52,12 +52,8 @@ struct ShowcaseShell: View {
     /// iPhone in landscape keep the five tabs, with the rest in the sort and filter menus
     /// and the toolbar's Settings.
     private var usesSidebar: Bool {
-        sizeClass == .regular && !Self.isPhone
+        sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
     }
-
-    /// A phone, iPhone Duo included (folded or open). The device, not the window: a size
-    /// class can't tell an unfolded Duo from an iPad.
-    private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
 
     var body: some View {
         let _ = RenderProbe.hit("ShowcaseShell")
@@ -147,8 +143,10 @@ struct ShowcaseShell: View {
                 .foregroundStyle(.pink)
                 .padding(.vertical, 6)
         }
+        #if os(iOS)
         .tabBarMinimizeBehavior(.onScrollDown)
         .modifier(DownloadAccessory(game: accessoryGame, open: openDownloads))
+        #endif
         .environment(shell)
         .focusedSceneValue(shell)
         .sheet(isPresented: $shell.showingSettings) { SettingsScreen().environment(shell) }
@@ -220,6 +218,7 @@ struct ShowcaseShell: View {
         }
         // `-ShioriEditCollection <id>` opens a collection's editor.
         if let id = UserDefaults.standard.string(forKey: "ShioriEditCollection") { shell.collectionSheet = .edit(id) }
+        #if os(iOS)
         // `-ShioriOrientation landscape|portrait` turns the window (simulators only turn from
         // Device Hub otherwise).
         if let orientation = UserDefaults.standard.string(forKey: "ShioriOrientation") {
@@ -229,6 +228,7 @@ struct ShowcaseShell: View {
                 OrientationLock.set(orientation == "landscape" ? .landscape : .portrait, in: scene)
             }
         }
+        #endif
         #endif
     }
 }

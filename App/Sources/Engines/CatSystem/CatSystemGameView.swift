@@ -287,7 +287,9 @@ final class CatSystemGameViewController: UIViewController, UIGestureRecognizerDe
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        #if os(iOS)
         OrientationLock.set(.landscape, in: view.window?.windowScene)
+        #endif
         becomeFirstResponder()
     }
 
@@ -298,7 +300,7 @@ final class CatSystemGameViewController: UIViewController, UIGestureRecognizerDe
         stage.transform = CGAffineTransform(scaleX: scale, y: scale)
         stage.center = CGPoint(x: size.width / 2, y: size.height / 2)
         // Text drawn sharp at the scaled size.
-        let screen = view.window?.screen.scale ?? 3
+        let screen = view.traitCollection.displayScale
         for label in [nameLabel, textLabel] { label.layer.contentsScale = max(1, screen * scale) }
         // Characters drawn at the screen's resolution.
         if let metal = stageRenderer?.layer {
@@ -1010,7 +1012,7 @@ final class CatSystemGameViewController: UIViewController, UIGestureRecognizerDe
             return
         }
         player.layer.frame = stage.bounds
-        let scale = stage.transform.a, screen = view.window?.screen.scale ?? 3
+        let scale = stage.transform.a, screen = view.traitCollection.displayScale
         player.layer.contentsScale = max(1, screen * scale)
         player.layer.drawableSize = CGSize(width: (stageSize.width * scale * screen).rounded(),
                                            height: (stageSize.height * scale * screen).rounded())
@@ -1696,7 +1698,7 @@ final class CatSystemGameViewController: UIViewController, UIGestureRecognizerDe
         present(alert, animated: true)
     }
 
-    private func leave() {
+    func leave() {
         guard !leaving else { return }
         savePlace(reason: "leaving the game")
         leaving = true
@@ -1707,7 +1709,9 @@ final class CatSystemGameViewController: UIViewController, UIGestureRecognizerDe
         displayLink = nil
         audio.stopAll()
         ControllerInput.gameReceiver = nil
+        #if os(iOS)
         OrientationLock.set(.all, in: view.window?.windowScene)
+        #endif
         onExit()
     }
 
@@ -2477,7 +2481,7 @@ struct CatSystemGameView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: CatSystemGameViewController, context: Context) {}
 }
 
-#if os(iOS)
+#if !os(tvOS)
 /// Laptop mode's trackpad and controls, as a trackpad over the game: buttons light under the
 /// pointer and the game's own cursor follows it.
 extension CatSystemGameViewController: LaptopInput {

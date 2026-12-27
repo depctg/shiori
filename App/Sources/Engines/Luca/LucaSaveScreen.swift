@@ -186,7 +186,7 @@ private final class LucaSlotTile: UIControl {
         self.blank = blank.map { UIImage(cgImage: $0) }
         self.cursor = cursor.map { UIImage(cgImage: $0) }
         super.init(frame: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height + 150))
-        #if os(iOS)
+        #if !os(tvOS)
         highlightsOnHover()
         #endif
         if let thumbnail, save != nil {

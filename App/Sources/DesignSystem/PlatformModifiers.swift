@@ -9,7 +9,7 @@ import UIKit
 extension View {
     /// A compact navigation title (iOS); tvOS titles have one style.
     func inlineNavigationTitle() -> some View {
-        #if os(iOS)
+        #if !os(tvOS)
         navigationBarTitleDisplayMode(.inline)
         #else
         self
@@ -18,7 +18,7 @@ extension View {
 
     /// A count on a toolbar button (iOS); tvOS toolbars take no badges, so the count is drawn.
     func countBadge(_ count: Int) -> some View {
-        #if os(iOS)
+        #if !os(tvOS)
         badge(count)
         #else
         overlay(alignment: .topTrailing) {
@@ -31,7 +31,7 @@ extension View {
 
     /// A small explanation beside a control: a popover on iOS, a sheet on tvOS.
     func infoPopover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
-        #if os(iOS)
+        #if !os(tvOS)
         popover(isPresented: isPresented, content: content)
         #else
         sheet(isPresented: isPresented, content: content)
@@ -40,7 +40,7 @@ extension View {
 
     /// A search field that stays visible (iOS); tvOS places its own.
     func alwaysSearchable(text: Binding<String>, prompt: String) -> some View {
-        #if os(iOS)
+        #if !os(tvOS)
         searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
         #else
         searchable(text: text, prompt: prompt)
@@ -58,7 +58,7 @@ extension View {
 
     /// Text the reader can select and copy (iOS); tvOS has no text selection.
     func selectableText() -> some View {
-        #if os(iOS)
+        #if !os(tvOS)
         textSelection(.enabled)
         #else
         self
@@ -76,3 +76,20 @@ extension UITapGestureRecognizer {
         #endif
     }
 }
+
+#if os(visionOS)
+// visionOS provides its own glass through the system button styles.
+extension PrimitiveButtonStyle where Self == BorderedButtonStyle {
+    static var glass: Self { .bordered }
+}
+
+extension PrimitiveButtonStyle where Self == BorderedProminentButtonStyle {
+    static var glassProminent: Self { .borderedProminent }
+}
+
+struct GlassEffectContainer<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: Content
+    var body: some View { content }
+}
+#endif
