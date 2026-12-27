@@ -109,7 +109,8 @@ enum MetadataProvider: String, CaseIterable {
         var request = URLRequest(url: URL(string: endpoint)!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("depctg/shiori/0.1.0 (https://github.com/depctg/shiori)", forHTTPHeaderField: "User-Agent")
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        request.setValue("depctg/shiori/\(version) (https://github.com/depctg/shiori)", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
