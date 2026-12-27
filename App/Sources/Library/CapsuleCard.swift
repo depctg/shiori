@@ -55,7 +55,7 @@ struct CapsuleCard: View {
                     .padding(6)
                     .accessibilityLabel("Downloaded")
             }
-        case let .downloading(progress):
+        case let .downloading(progress), let .updating(progress):
             ProgressView(value: progress.fraction)
                 .tint(.white)
                 .padding(8)

@@ -24,6 +24,12 @@ struct DownloadStatusPanel: View {
             GamePageCallout(title: "Queued", systemImage: "clock")
         case let .failed(message, _):
             GamePageCallout(title: "Download stopped", systemImage: "exclamationmark.triangle.fill", tint: .red, message: message)
+        case let .updating(progress):
+            switch progress.phase {
+            case .preparing: panel(title: "Reading source…", fraction: nil, detail: nil, tint: .blue)
+            case .downloading: panel(title: "Updating files", fraction: progress.fraction, detail: bytes(progress), tint: .blue)
+            case .finishing: panel(title: "Finishing update…", fraction: nil, detail: nil, tint: .blue)
+            }
         case let .verifying(progress):
             panel(title: "Verifying files", fraction: progress.fraction, detail: nil, tint: .teal)
         default:

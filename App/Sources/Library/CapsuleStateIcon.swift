@@ -19,7 +19,7 @@ struct CapsuleStateIcon: View {
                 .accessibilityLabel("Downloaded")
         case .queued:
             mark("clock.fill", label: "Queued", tint: .black.opacity(0.65))
-        case .preparing, .verifying:
+        case .preparing, .updating, .verifying:
             mark("ellipsis", label: "Working", tint: .black.opacity(0.65))
         case .paused:
             mark("pause.fill", label: "Download paused", tint: .black.opacity(0.65))

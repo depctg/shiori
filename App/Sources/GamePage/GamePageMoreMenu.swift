@@ -34,6 +34,7 @@ struct GamePageMoreMenu: View {
         // changes with every progress report, which made an open menu blink.
         GamePageMenuButton(state: state) { AnyView(items($0)) }
             .equatable()
+            .disabled(games.stage(for: appID) == .updating)
     }
 
     /// Built from the snapshot alone: anything observable read here would tie the open menu

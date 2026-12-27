@@ -236,7 +236,7 @@ struct TVCapsule: View {
         case .installed:
             Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .green)
                 .font(.title3)
-        case .queued, .preparing, .verifying:
+        case .queued, .preparing, .updating, .verifying:
             Image(systemName: "clock.fill").foregroundStyle(.white).font(.title3)
         case .paused:
             Image(systemName: "pause.circle.fill").foregroundStyle(.white).font(.title3)
@@ -358,6 +358,7 @@ enum TVGameText {
         case .preparing: return "Preparing download…"
         case let .downloading(progress): return "Downloading · \(progress.fraction.formatted(.percent.precision(.fractionLength(0))))"
         case .paused: return "Download paused"
+        case .updating: return "Updating files…"
         case .verifying: return "Verifying files…"
         case let .failed(message, _): return message
         }
@@ -378,6 +379,8 @@ enum TVGameText {
             return Action(title: "Resume", symbol: "arrow.down.circle.fill", isEnabled: true) {
                 games.resume(appID: appID, name: game.name)
             }
+        case .updating:
+            return Action(title: "Updating…", symbol: "arrow.triangle.2.circlepath", isEnabled: false) {}
         case .verifying:
             return Action(title: "Verifying…", symbol: "checkmark.shield", isEnabled: false) {}
         }

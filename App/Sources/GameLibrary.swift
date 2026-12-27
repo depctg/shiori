@@ -32,6 +32,7 @@ final class GameLibrary {
         case downloading(DownloadProgress)
         /// A download was started and not finished; Resume retries the transfer.
         case paused(DownloadProgress?)
+        case updating(DownloadProgress)
         case verifying(VerifyProgress)
         case installed(GameRecord)
         case failed(String, canResume: Bool)
@@ -40,7 +41,7 @@ final class GameLibrary {
     /// A status without its progress: what a game is doing, which changes only when it moves
     /// from one state to the next (not with every progress report).
     enum Stage: Equatable {
-        case notInstalled, queued, preparing, downloading, paused, verifying, installed, failed
+        case notInstalled, queued, preparing, downloading, paused, updating, verifying, installed, failed
 
         init(_ status: Status) {
             switch status {
@@ -49,6 +50,7 @@ final class GameLibrary {
             case .preparing: self = .preparing
             case .downloading: self = .downloading
             case .paused: self = .paused
+            case .updating: self = .updating
             case .verifying: self = .verifying
             case .installed: self = .installed
             case .failed: self = .failed
@@ -1022,6 +1024,58 @@ final class GameLibrary {
         return await (heroFile, logoFile)
     }
 
+    // MARK: - Update
+
+    enum UpdateResult {
+        case completed(Int)
+        case failed(String)
+    }
+
+    private(set) var updateResults: [UInt32: UpdateResult] = [:]
+
+    func update(appID: UInt32, scans: EngineScanStore) {
+        guard tasks[appID] == nil, runningGameAppID != appID, launching?.appID != appID,
+              case let .installed(record) = statuses[appID],
+              let source = sources.source(appID), !source.location.isLocal else { return }
+        let folder = folder(appID: appID, name: record.name)
+        let install = install(appID: appID, folder: folder)
+        statuses[appID] = .updating(DownloadProgress(phase: .preparing, totalBytes: 0, completedBytes: 0))
+        updateResults[appID] = nil
+        tasks[appID] = Task {
+            var installed = record
+            do {
+                let (scan, count) = try await install.update(from: source.location, appID: appID) { progress in
+                    Task { @MainActor in
+                        if case .updating = self.statuses[appID] { self.statuses[appID] = .updating(progress) }
+                    }
+                }
+                verifyReports[appID] = nil
+                installed.sizeBytes = scan.installSize
+                installed.engine = scan.engine
+                if count > 0, scan.engine?.engine == RenPyEngine.id {
+                    // The runner prefers generated caches over those in the updated game.
+                    let cache = Self.runtimeCache(appID: appID)
+                    for path in ["game/cache", "pycache"] { try? FileManager.default.removeItem(at: cache.appending(path: path)) }
+                }
+                try Self.encoder.encode(installed).write(to: folder.appending(path: "game.json"), options: .atomic)
+                if var current = sources.source(appID), current.location == source.location {
+                    scans.record(scan, for: appID)
+                    if current.game.estimatedSize != scan.installSize {
+                        current.game.estimatedSize = scan.installSize
+                        try sources.update(current)
+                    }
+                }
+                updateResults[appID] = .completed(count)
+            } catch is CancellationError {
+                updateResults[appID] = nil
+            } catch {
+                updateResults[appID] = .failed(error.localizedDescription)
+            }
+            statuses[appID] = .installed(installed)
+            tasks[appID] = nil
+            if let name = pendingDeletes.removeValue(forKey: appID) { performDelete(appID: appID, name: name) }
+        }
+    }
 
     // MARK: - Verify
 
@@ -1082,6 +1136,7 @@ final class GameLibrary {
         }
         statuses[appID] = nil
         verifyReports[appID] = nil
+        updateResults[appID] = nil
         updateIdleTimer()
     }
 
@@ -1224,6 +1279,8 @@ final class StatusCell {
         if status != self.status { self.status = status }
         let stage = GameLibrary.Stage(status)
         if stage != self.stage { self.stage = stage }
+        // An update keeps the installation and its Files section in place.
+        if case .updating = status { return }
         let record = Self.record(of: status)
         if record != self.record { self.record = record }
     }

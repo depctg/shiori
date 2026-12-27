@@ -16,6 +16,10 @@ struct GameFiles {
             case file(URL, modified: Date?)
             case entry(ZipExtractor.Entry)
         }
+        var modified: Date? {
+            if case let .file(_, modified) = contents { return modified }
+            return nil
+        }
         var isDirectory: Bool {
             if case .directory = contents { return true }
             return false

@@ -123,6 +123,7 @@ struct LauncherView: View {
         case .preparing: return "Preparing download…"
         case let .downloading(progress): return "Downloading · \(progress.fraction.formatted(.percent.precision(.fractionLength(0))))"
         case .paused: return "Download paused"
+        case .updating: return "Updating files…"
         case .verifying: return "Verifying files…"
         case let .failed(message, _): return message
         }

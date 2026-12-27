@@ -32,7 +32,7 @@ struct LibraryGameMenuItems: View {
             Button("Pause Download", systemImage: "pause", action: pause)
         case .paused, .failed:
             Button("Resume Download", systemImage: "arrow.down.circle", action: resume)
-        case .verifying:
+        case .updating, .verifying:
             EmptyView()
         }
         Divider()

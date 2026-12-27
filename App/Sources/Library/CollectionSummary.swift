@@ -26,7 +26,7 @@ struct CollectionSummary {
             let size = Self.size(of: game, record: library.record(for: game.appID), engineScans: engineScans)
             totalSize += size
             switch library.stage(for: game.appID) {
-            case .installed, .verifying: downloaded += 1
+            case .installed, .updating, .verifying: downloaded += 1
             case .queued, .preparing, .downloading: downloading += 1
             case .notInstalled, .paused, .failed:
                 toDownload.append(game)

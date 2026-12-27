@@ -4,6 +4,7 @@
 
 import CryptoKit
 import Foundation
+import zlib
 
 struct DownloadProgress: Equatable, Sendable {
     enum Phase { case preparing, downloading, finishing }
@@ -30,7 +31,7 @@ struct VerifyReport {
     var isClean: Bool { problems.isEmpty }
 }
 
-/// A private staging directory and the original file hashes for offline Verify Files.
+/// A private staging directory and the last downloaded file hashes for offline Verify Files.
 /// Only a complete copy is published as base/. Saves and patches stay beside it.
 struct SourceInstall: Sendable {
     let root: URL
@@ -39,6 +40,7 @@ struct SourceInstall: Sendable {
     private struct Fingerprint: Codable {
         var size: UInt64
         var digest: Data
+        var sourceModified: Date?
     }
 
     private struct Checkpoint: Codable {
@@ -85,21 +87,11 @@ struct SourceInstall: Sendable {
                 let target = try ZipExtractor.safeURL(path, under: staging)
                 try fm.createDirectory(at: item.isDirectory ? target : target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 if item.isDirectory { continue }
-                try Data().write(to: target, options: .withoutOverwriting)
-                defer { if hashes[path] == nil { try? fm.removeItem(at: target) } }
-                let handle = try FileHandle(forWritingTo: target)
-                defer { try? handle.close() }
-                var hash = SHA256()
-                let start = done
-                try files.read(item) { bytes in
-                    try handle.write(contentsOf: bytes)
-                    hash.update(data: bytes)
-                    done += UInt64(bytes.count)
+                hashes[path] = try Self.copyFile(item, from: files, to: target) { count in
+                    done += count
                     let update = DownloadProgress(phase: .downloading, totalBytes: files.totalSize, completedBytes: done)
                     if gate.admit(update.fraction) { progress(update) }
                 }
-                guard done - start == item.size else { throw CocoaError(.fileReadCorruptFile) }
-                hashes[path] = Fingerprint(size: item.size, digest: Data(hash.finalize()))
             }
             try Task.checkCancellation()
             progress(DownloadProgress(phase: .finishing, totalBytes: done, completedBytes: done))
@@ -112,6 +104,128 @@ struct SourceInstall: Sendable {
             try fm.moveItem(at: staging, to: root)
             return done
         }
+    }
+
+    private static func copyFile(_ item: GameFiles.Item, from files: GameFiles, to target: URL,
+                                 progress: (UInt64) -> Void) throws -> Fingerprint {
+        try Data().write(to: target, options: .withoutOverwriting)
+        var written: UInt64 = 0
+        var hash = SHA256()
+        do {
+            let handle = try FileHandle(forWritingTo: target)
+            defer { try? handle.close() }
+            try files.read(item) { bytes in
+                try handle.write(contentsOf: bytes)
+                hash.update(data: bytes)
+                written += UInt64(bytes.count)
+                progress(UInt64(bytes.count))
+            }
+            guard written == item.size else { throw CocoaError(.fileReadCorruptFile) }
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
+        return Fingerprint(size: written, digest: Data(hash.finalize()), sourceModified: item.modified)
+    }
+
+    /// Read the live source once under its Files security scope. Stage only repairs
+    /// so a failed read leaves the installed game and its verification hashes intact.
+    @concurrent func update(from location: GameLocation, appID: UInt32,
+                            progress: @Sendable (DownloadProgress) -> Void) async throws -> (EngineScanResult, Int) {
+        guard !location.isLocal else { throw CocoaError(.fileReadUnsupportedScheme) }
+        return try location.read { source in
+            let scan = try EngineScanStore.detect(source, appID: appID)
+            let fm = FileManager.default
+            let staging = stateDirectory.appending(path: "updating", directoryHint: .isDirectory)
+            if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: staging) }
+            let previous = try? JSONDecoder().decode([String: Fingerprint].self, from: Data(contentsOf: manifest))
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            guard try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+                throw ZipExtractor.Error.unsafePath(root.lastPathComponent)
+            }
+            let local = try GameFiles(folder: root, normalize: false)
+            var hashes: [String: Fingerprint] = [:]
+            var repairs: [(staged: URL, target: URL)] = []
+            var directories: Set<URL> = []
+            var checked: UInt64 = 0
+            var gate = ProgressGate()
+            func report(_ count: UInt64) {
+                let value = DownloadProgress(phase: .downloading, totalBytes: source.totalSize, completedBytes: checked + count)
+                if gate.admit(value.fraction) { progress(value) }
+            }
+            for (path, item) in source.items {
+                try Task.checkCancellation()
+                if item.isDirectory {
+                    if local.items[path] == nil { directories.insert(try ZipExtractor.safeURL(path, under: root)) }
+                    continue
+                }
+                defer { checked += item.size }
+                if let existing = local.items[path] {
+                    guard !existing.isDirectory else { throw CocoaError(.fileWriteFileExists) }
+                    if existing.size == item.size,
+                       let match = try Self.matchingFile(existing, in: local, item: item, source: source, previous: previous?[path]) {
+                        hashes[path] = match
+                        report(item.size)
+                        continue
+                    }
+                }
+                let target = try ZipExtractor.safeURL(path, under: root)
+                let staged = try ZipExtractor.safeURL(path, under: staging)
+                try fm.createDirectory(at: staged.deletingLastPathComponent(), withIntermediateDirectories: true)
+                var written: UInt64 = 0
+                hashes[path] = try Self.copyFile(item, from: source, to: staged) { count in
+                    written += count
+                    report(written)
+                }
+                directories.insert(target.deletingLastPathComponent())
+                repairs.append((staged, target))
+            }
+            try Task.checkCancellation()
+            progress(DownloadProgress(phase: .finishing, totalBytes: checked, completedBytes: checked))
+            // Prepare the full manifest and destination directories before replacing
+            // any files. Unrelated files, saves and patches stay where they are.
+            let newManifest = stateDirectory.appending(path: "updated-files.json")
+            defer { try? fm.removeItem(at: newManifest) }
+            try JSONEncoder().encode(hashes).write(to: newManifest, options: .atomic)
+            for directory in directories { try fm.createDirectory(at: directory, withIntermediateDirectories: true) }
+            try Task.checkCancellation()
+            for (staged, target) in repairs {
+                _ = try fm.replaceItemAt(target, withItemAt: staged, options: .usingNewMetadataOnly)
+            }
+            _ = try fm.replaceItemAt(manifest, withItemAt: newManifest, options: .usingNewMetadataOnly)
+            return (scan, repairs.count)
+        }
+    }
+
+    /// ZIP metadata already has each checksum. For folders, reuse a known source
+    /// hash only while its size and modification time match. Always check local bytes.
+    private static func matchingFile(_ existing: GameFiles.Item, in local: GameFiles, item: GameFiles.Item,
+                                     source: GameFiles, previous: Fingerprint?) throws -> Fingerprint? {
+        var hash = SHA256()
+        var checksum: uLong = 0
+        try local.read(existing) { bytes in
+            hash.update(data: bytes)
+            if case .entry = item.contents {
+                checksum = bytes.withUnsafeBytes { crc32(checksum, $0.bindMemory(to: UInt8.self).baseAddress, uInt(bytes.count)) }
+            }
+        }
+        let digest = Data(hash.finalize())
+        switch item.contents {
+        case .entry(let entry):
+            guard checksum == entry.crc else { return nil }
+        case .file:
+            if let previous, previous.size == item.size, item.modified != nil, previous.sourceModified == item.modified {
+                guard previous.digest == digest else { return nil }
+            } else {
+                var remote = SHA256()
+                try source.read(item) { remote.update(data: $0) }
+                guard Data(remote.finalize()) == digest else { return nil }
+            }
+        case .directory: return nil
+        }
+        return Fingerprint(size: item.size, digest: digest, sourceModified: item.modified)
     }
 
     func verify(progress: (VerifyProgress) -> Void) throws -> VerifyReport {

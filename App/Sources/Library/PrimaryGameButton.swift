@@ -26,6 +26,9 @@ struct PrimaryGameButton: View {
             action("Pause", "pause.fill", .orange, perform: pause)
         case .paused, .failed:
             action("Resume", "arrow.down.circle.fill", .blue, perform: resume)
+        case .updating:
+            action("Updating…", "arrow.triangle.2.circlepath", .gray) {}
+                .disabled(true)
         case .verifying:
             action("Verifying…", "checkmark.shield", .gray) {}
                 .disabled(true)

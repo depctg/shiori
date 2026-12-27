@@ -116,14 +116,18 @@ final class EngineScanStore {
 
     func result(for appID: UInt32) -> EngineScanResult? { results[appID] }
 
+    func record(_ result: EngineScanResult, for appID: UInt32) {
+        results[appID] = result
+        save()
+    }
+
     #if !os(tvOS)
     /// Read the layout once for both the library ID and the original detector.
     func add(_ url: URL, replacing: UInt32?) async throws -> UInt32 {
         let location = try GameLocation.selection(url)
         let (gameID, result) = try await Self.inspect(location)
         let id = try sources.add(url, location: location, gameID: gameID, size: result.installSize, replacing: replacing)
-        results[id] = result
-        save()
+        record(result, for: id)
         return id
     }
 
@@ -161,8 +165,7 @@ final class EngineScanStore {
                     current.game.estimatedSize = result.installSize
                     do { try sources.update(current) } catch { sources.libraryError = error.localizedDescription }
                 }
-                results[appID] = result
-                save()
+                record(result, for: appID)
             }
             worker = nil
         }
@@ -186,7 +189,7 @@ final class EngineScanStore {
         }
     }
 
-    nonisolated private static func detect(_ preview: GameFiles, appID: UInt32) throws -> EngineScanResult {
+    nonisolated static func detect(_ preview: GameFiles, appID: UInt32) throws -> EngineScanResult {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("scan-\(appID)-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: root) }

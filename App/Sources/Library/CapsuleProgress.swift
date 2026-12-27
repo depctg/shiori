@@ -10,7 +10,7 @@ struct CapsuleProgress: View {
 
     private var fraction: Double? {
         switch status {
-        case let .downloading(progress): progress.fraction
+        case let .downloading(progress), let .updating(progress): progress.fraction
         case let .paused(progress?): progress.fraction
         case let .verifying(progress): progress.fraction
         default: nil

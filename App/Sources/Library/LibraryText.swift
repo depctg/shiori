@@ -30,6 +30,7 @@ import UIKit
     case let .paused(progress):
         return progress.map { "Paused · \($0.fraction.formatted(.percent.precision(.fractionLength(0))))" } ?? "Paused"
     case .failed: return "Download failed"
+    case .updating: return "Updating…"
     case .verifying: return "Verifying…"
     case .notInstalled:
         let size = engineScans.result(for: game.appID).flatMap { $0.installSize > 0 ? $0.installSize : nil } ?? game.estimatedSize
