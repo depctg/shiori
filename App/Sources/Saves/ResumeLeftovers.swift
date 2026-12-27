@@ -11,7 +11,7 @@ import Foundation
 ///
 /// KiriKiri emergency bookmarks an earlier Shiori wrote are emptied before every KiriKiri
 /// launch instead (`KiriKiriSaves`): an emptied file is what the game itself leaves, and as the
-/// newer copy it replaces the stale ones in iCloud and Steam Cloud.
+/// newer copy it replaces the stale ones in iCloud.
 enum ResumeLeftovers {
     static let names = [
         "shiori-resume.bkm", // KiriKiri, 2026-10-12

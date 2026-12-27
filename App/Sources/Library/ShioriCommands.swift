@@ -32,7 +32,7 @@ struct ShioriCommands: Commands {
                 .disabled(shell == nil)
         }
         CommandGroup(replacing: .newItem) {
-            Button("Add to Visual Novels…", action: addGame)
+            Button("Game Sources…", action: addGame)
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(shell == nil)
         }

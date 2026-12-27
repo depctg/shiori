@@ -12,12 +12,13 @@ import UniformTypeIdentifiers
 /// play, the saves, patches and DLC, compatibility, then the version, engine and files. On a
 /// wide window (an iPad in landscape) those last two go in a second column beside the rest.
 struct GameDetailView: View {
-    /// The game as navigated to; `game` follows the live library, so artwork picks show at once.
+    /// The game as navigated to; `game` follows the live library, so metadata changes show at once.
     private let opened: LibraryGame
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(EngineScanStore.self) private var engineScans
     @Environment(PatchInstaller.self) private var patchInstaller
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var model: GamePageModel
@@ -35,14 +36,13 @@ struct GameDetailView: View {
         _model = State(initialValue: GamePageModel(appID: game.appID))
     }
 
-    private var game: LibraryGame { steam.library.first { $0.appID == opened.appID } ?? opened }
+    private var game: LibraryGame { sources.source(appID)?.game ?? opened }
     private var appID: UInt32 { opened.appID }
     private var folder: URL { games.folder(appID: appID, name: game.name) }
     private var stage: GameLibrary.Stage { games.stage(for: appID) }
     private var record: GameRecord? { games.record(for: appID) }
 
-    /// "Played yesterday · Ren'Py 8 · 2.09 GB", as on Home; before download, what Steam's
-    /// manifests say the game is and weighs.
+    /// "Played yesterday · Ren'Py 8 · 2.09 GB", as on Home; before download, the source scan.
     private var metaLine: String {
         var parts: [String] = []
         if let record {
@@ -98,10 +98,7 @@ struct GameDetailView: View {
             }
         }
         .sheet(isPresented: $model.browsingArchives) { ArchiveBrowserView(gameFolder: folder) }
-        .sheet(isPresented: $model.choosingArtwork) {
-            ArtworkPickerView(appID: appID)
-                .environment(steam.artwork)
-        }
+        .sheet(isPresented: $model.choosingMetadata) { MetadataPicker(game: game) }
         .fileImporter(isPresented: $model.importingPatch, allowedContentTypes: [.zip, .folder, .item]) { result in
             model.importPatch(result, folder: folder)
         }
@@ -111,9 +108,10 @@ struct GameDetailView: View {
         .focusedSceneValue(isVisible ? model : nil)
         .onDisappear { isVisible = false }
         .onChange(of: PatchImports.shared.finished[appID]) { reloadPatches() }
+        .onChange(of: sources.source(appID) == nil) { _, removed in if removed { dismiss() } }
         .onChange(of: game, initial: true) { _, game in model.game = game }
         .onAppear(perform: appeared)
-        .task(id: steam.isLoggedOn) { await checkGame() }
+        .task { if record == nil { engineScans.scan([appID]) } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { reloadPatches() } }
         .onChange(of: stage) { reloadPatches() }
     }
@@ -197,14 +195,6 @@ struct GameDetailView: View {
         // `-ShioriBrowseArchives YES` (with -ShioriOpenGame) opens the archive browser.
         if UserDefaults.standard.bool(forKey: "ShioriBrowseArchives") { model.browsingArchives = true }
         #endif
-    }
-
-    /// Engine scans for games that don't play as they are (a beta might), and whether the
-    /// game uses Steam Cloud at all.
-    private func checkGame() async {
-        let unplayable = record.map { Playability($0.engine) != .playable } ?? true
-        if unplayable, steam.isLoggedOn { engineScans.scan([appID]) }
-        if steam.isLoggedOn { await games.loadSteamCloudSupport(appID) }
     }
 
     private func reloadPatches() {

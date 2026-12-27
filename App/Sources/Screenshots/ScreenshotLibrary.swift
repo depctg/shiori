@@ -4,12 +4,11 @@
 
 #if DEBUG
 import Foundation
-import SteamKit
 import UIKit
 
 /// `-ShioriScreenshotLibrary YES` (Debug only): a made-up library for App Store screenshots.
 /// Invented visual novels, studios and patches, covers drawn by `ScreenshotArt`, a neutral
-/// "Reader" profile, and no network: Steam is never contacted, GitHub's lists and VNDB aren't
+/// "Reader" profile, and no network: GitHub's lists and VNDB aren't
 /// fetched, iCloud isn't synced, and any other request fails (`OfflineProtocol`).
 ///
 /// Everything lives in its own folder (Caches/ScreenshotLibrary, made afresh each launch):
@@ -32,8 +31,6 @@ enum ScreenshotLibrary {
     static func cachesDirectory() -> URL {
         isOn ? caches : FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     }
-
-    static let accountName = "Reader"
 
     // MARK: Synced settings, in memory
 
@@ -225,7 +222,7 @@ enum ScreenshotLibrary {
         }
         let installedAt = now.addingTimeInterval(-Double(game.appID % 100) * 3600 * 5)
         var record: [String: Any] = [
-            "appID": game.appID, "name": game.name, "depots": [] as [Any],
+            "appID": game.appID, "name": game.name,
             "installedAt": ISO8601DateFormatter().string(from: installedAt), "sizeBytes": UInt64(game.sizeGB * 1_000_000_000),
         ]
         if let engine = game.engine {
@@ -298,9 +295,6 @@ enum ScreenshotLibrary {
         try? data.write(to: url, options: .atomic)
     }
 
-    /// The account's sign-in as Shiori shows it: signed in, as "Reader", with Steam's
-    /// default store preferences (no adult content).
-    static var loggedOnState: SessionState { .loggedOn(accountName: accountName, steamID: .individual(accountID: 1)) }
 }
 
 /// Fails every web request while the screenshot library is on, so nothing reaches a server.

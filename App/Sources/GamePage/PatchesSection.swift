@@ -5,7 +5,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// Patches and DLC: the game's Steam DLC and the patch list's patches (install, update,
+/// Patches from the patch list (install, update,
 /// remove), then what's in its `patch/` folder, Import Patch and Remove All.
 /// Before the game is downloaded, only the list, when it has patches for the game: they can
 /// be queued to install with the download.
@@ -16,23 +16,22 @@ struct PatchesSection: View {
     var installed = true
     @Environment(GameLibrary.self) private var games
     @Environment(PatchListStore.self) private var patchList
-    @Environment(SteamModel.self) private var steam
 
-    /// Whether the patch list or Steam has anything for this game; its row collapses if not.
+    /// Whether the patch list has anything for this game; its row collapses if not.
     @State private var listHasContent = false
 
     private var folder: URL { games.folder(appID: game.appID, name: game.name) }
 
     var body: some View {
         if installed {
-            GamePageSection(title: "Patches & DLC",
+            GamePageSection(title: "Patches",
                             footer: "Files in the patch folder replace or add to the game's files.") {
-                list
+                if !game.isFilesGame { list }
                 installedRows
             }
-        } else if !patchList.patches(for: game.appID, allowingAdult: steam.allowsAdultContent).isEmpty {
+        } else if !patchList.patches(for: game.appID, allowingAdult: false).isEmpty {
             // The game's list is read by the page (GamePagePlaySections).
-            GamePageSection(title: "Patches & DLC") { list }
+            GamePageSection(title: "Patches") { list }
         }
     }
 

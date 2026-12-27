@@ -5,7 +5,6 @@
 import BackgroundTasks
 import Observation
 import OSLog
-import SteamKit
 import UIKit
 
 private let log = Logger(subsystem: "com.owencramer.vnhub", category: "games")
@@ -16,19 +15,13 @@ struct GameRecord: Codable, Equatable {
     var name: String
     /// Detected engine, or nil if none was recognised.
     var engine: EngineMatch?
-    /// Steam depot builds in `base/`. Usually one manifest per depot.
-    var depots: [InstalledDepot]
     var installedAt: Date
     var sizeBytes: UInt64
-    /// The Steam branch `base/` came from; nil is the default ("public").
-    var branch: String?
 }
 
 /// Installed and in-progress games on this device.
 ///
-/// Layout: `Documents/Games/<appid>-<slug>/` holds `base/` (what Steam delivered), `patch/`,
-/// `saves/` and `game.json`, all visible in the Files app. SteamKit's download bookkeeping
-/// lives in `Application Support/Installs/<appid>/`, out of the user's way.
+/// Documents/Games/<appid>-<slug>/ holds base/, patch/, saves/ and game.json.
 @MainActor @Observable
 final class GameLibrary {
     enum Status: Equatable {
@@ -37,7 +30,7 @@ final class GameLibrary {
         case queued
         case preparing
         case downloading(DownloadProgress)
-        /// A download was started and not finished; resuming continues from the finished chunks.
+        /// A download was started and not finished; Resume retries the transfer.
         case paused(DownloadProgress?)
         case verifying(VerifyProgress)
         case installed(GameRecord)
@@ -94,7 +87,8 @@ final class GameLibrary {
     /// Last verify result per app, for display.
     private(set) var verifyReports: [UInt32: VerifyReport] = [:]
 
-    private let session: SteamSession
+    private let sources: SourceLibrary
+    private var moves: Set<UInt32> = []
     private var tasks: [UInt32: Task<Void, Never>] = [:]
     /// The game downloading now, and the ones waiting behind it.
     private(set) var activeDownload: UInt32?
@@ -123,8 +117,8 @@ final class GameLibrary {
         URL.shioriSupport.appendingPathComponent("Installs", isDirectory: true)
     }
 
-    init(session: SteamSession) {
-        self.session = session
+    init(sources: SourceLibrary) {
+        self.sources = sources
         try? FileManager.default.createDirectory(at: Self.gamesDirectory, withIntermediateDirectories: true)
         scan()
     }
@@ -189,8 +183,8 @@ final class GameLibrary {
         return Self.gamesDirectory.appendingPathComponent(existing ?? prefix + Self.slug(name), isDirectory: true)
     }
 
-    private func install(appID: UInt32, folder: URL) -> DepotInstall {
-        DepotInstall(
+    private func install(appID: UInt32, folder: URL) -> SourceInstall {
+        SourceInstall(
             root: folder.appendingPathComponent("base", isDirectory: true),
             stateDirectory: Self.installsDirectory.appendingPathComponent(String(appID), isDirectory: true)
         )
@@ -204,6 +198,7 @@ final class GameLibrary {
             guard let data = try? Data(contentsOf: url),
                   var record = try? Self.decoder.decode(GameRecord.self, from: data)
             else { continue }
+            sources.adopt(record, folder: url.deletingLastPathComponent())
             #if os(iOS)
             // Game files stay out of backups, so a restored or transferred iPhone brings back the
             // folder (game.json, saves, patches) without them: download again, saves kept.
@@ -211,7 +206,7 @@ final class GameLibrary {
                Self.isEmptyFolder(url.deletingLastPathComponent().appendingPathComponent("base", isDirectory: true)) {
                 try? fm.removeItem(at: Self.installsDirectory.appendingPathComponent(String(record.appID), isDirectory: true))
                 statuses[record.appID] = .notInstalled
-                missingFiles[record.appID] = record.name
+                if sources.source(record.appID)?.location.isLocal == false { missingFiles[record.appID] = record.name }
                 continue
             }
             #endif
@@ -229,16 +224,13 @@ final class GameLibrary {
                 try? Self.encoder.encode(record).write(to: url, options: .atomic)
             }
             statuses[record.appID] = .installed(record)
-            #if os(tvOS)
-            Self.remember(appID: record.appID, name: record.name)
-            #endif
         }
         for name in (try? fm.contentsOfDirectory(atPath: Self.installsDirectory.path)) ?? [] {
             guard let appID = UInt32(name), statuses[appID] == nil else { continue }
-            #if os(tvOS)
-            // A finished game that lost game.json to tvOS: restoreClearedGames() brings it back.
-            if (UserDefaults.standard.dictionary(forKey: Self.installedKey) as? [String: String])?[name] != nil { continue }
-            #endif
+            let pending = Self.installsDirectory.appending(path: name).appending(path: "transfer.json")
+            guard sources.source(appID) != nil, let data = try? Data(contentsOf: pending),
+                  let move = try? JSONDecoder().decode(Bool.self, from: data) else { continue }
+            if move { moves.insert(appID) }
             statuses[appID] = .paused(nil)
         }
     }
@@ -269,42 +261,14 @@ final class GameLibrary {
     // MARK: - Download
 
     /// Starts or resumes downloading the game into its folder.
-    func download(_ game: LibraryGame) {
+    func download(_ game: LibraryGame, move: Bool = false) {
+        guard stage(for: game.appID) == .notInstalled else { return }
+        if move { moves.insert(game.appID) }
         startDownload(appID: game.appID, name: game.name)
     }
 
-    /// The Steam branch of the game's files when it's installed, else the one it downloads
-    /// from: "public" unless a beta was picked (on any of the user's devices; SyncedPreferences).
-    func branch(for appID: UInt32) -> String {
-        if let record = record(for: appID) { return record.branch ?? "public" }
-        return SyncedPreferences.branch(appID: appID) ?? "public"
-    }
-
-    /// Picks the Steam branch (a public beta, or "public"). An installed or partly downloaded
-    /// game is downloaded again from that branch; `saves/` and `patch/` stay.
-    func setBranch(_ branch: String, for appID: UInt32, name: String) {
-        guard branch != self.branch(for: appID) else { return }
-        SyncedPreferences.setBranch(branch, appID: appID)
-        guard statuses[appID] != nil, statuses[appID] != .notInstalled else { return }
-        log.notice("Switching \(appID) to branch \(branch, privacy: .public)")
-        tasks[appID]?.cancel()
-        queue.removeAll { $0 == appID }
-        Task {
-            if let running = tasks[appID] { await running.value }
-            let folder = folder(appID: appID, name: name)
-            try? install(appID: appID, folder: folder).removeState()
-            let fm = FileManager.default
-            try? fm.removeItem(at: folder.appendingPathComponent("base", isDirectory: true))
-            try? fm.removeItem(at: folder.appendingPathComponent("game.json"))
-            try? fm.removeItem(at: Self.runtimeCache(appID: appID))
-            verifyReports[appID] = nil
-            statuses[appID] = .notInstalled
-            startDownload(appID: appID, name: name)
-        }
-    }
-
     private func startDownload(appID: UInt32, name: String) {
-        guard tasks[appID] == nil else { return }
+        guard tasks[appID] == nil, let source = sources.source(appID), record(for: appID) == nil else { return }
         #if DEBUG
         if fakeDownloads.contains(appID) { return startFakeDownload(appID: appID, name: name) }
         #endif
@@ -326,20 +290,27 @@ final class GameLibrary {
 
         tasks[appID] = Task {
             do {
+                guard !source.location.isLocal else { throw CocoaError(.fileReadNoSuchFile) }
                 try Self.prepareFolder(folder)
-                let branch = branch(for: appID)
-                let depots = try await session.download(appID: appID, branch: branch, into: install) { progress in
+                let move = moves.contains(appID)
+                let size = try await install.copy(from: source.location, move: move) { progress in
                     Task { @MainActor in self.report(progress, for: appID) }
                 }
-                let record = try await Self.finish(appID: appID, name: name, folder: folder, install: install, depots: depots,
-                                                   branch: branch == "public" ? nil : branch)
-                statuses[appID] = .installed(record)
-                #if os(tvOS)
-                Self.remember(appID: appID, name: name)
-                restoring.remove(appID)
-                #endif
+                do {
+                    let record = try await Self.finish(appID: appID, name: name, folder: folder, install: install, size: size)
+                    if move, var current = sources.source(appID) {
+                        current.location = .local(folder: folder.lastPathComponent)
+                        try sources.update(current)
+                    }
+                    statuses[appID] = .installed(record)
+                    moves.remove(appID)
+                    try? FileManager.default.removeItem(at: install.pending)
+                } catch {
+                    try? FileManager.default.removeItem(at: install.root)
+                    try? FileManager.default.removeItem(at: folder.appending(path: "game.json"))
+                    throw error
+                }
                 onInstalled(appID, folder)
-                log.notice("Installed \(appID): engine \(record.engine?.engine ?? "none", privacy: .public) \(record.engine?.version ?? "?", privacy: .public), \(record.sizeBytes) bytes")
             } catch is CancellationError {
                 statuses[appID] = .paused(lastProgress(appID))
                 log.notice("Paused \(appID)")
@@ -360,11 +331,11 @@ final class GameLibrary {
     }
 
     #if DEBUG
-    /// Games downloading for show (`-ShioriFakeDownload`); Resume restarts the fake, never Steam.
+    /// Games downloading for show (`-ShioriFakeDownload`); Resume restarts the fake, never a real copy.
     @ObservationIgnored private var fakeDownloads: Set<UInt32> = []
 
     /// `-ShioriFakeDownload <appid>` (debug): progress for a download that isn't happening,
-    /// reported as SteamKit reports a real one (every 250 ms, ~24 MB/s of a 2 GB game), with
+    /// reported like a real one (every 250 ms, ~24 MB/s of a 2 GB game), with
     /// nothing fetched or written, to measure what a progress tick costs the screens.
     func startFakeDownload(appID: UInt32, name: String) {
         guard tasks[appID] == nil else { return }
@@ -384,7 +355,7 @@ final class GameLibrary {
             while !Task.isCancelled, done < total {
                 try? await Task.sleep(for: .milliseconds(250))
                 done = min(total, done + 6_000_000)
-                report(DownloadProgress(phase: .downloading, totalBytes: total, completedBytes: done, downloadedBytes: done), for: appID)
+                report(DownloadProgress(phase: .downloading, totalBytes: total, completedBytes: done), for: appID)
             }
             statuses[appID] = done < total ? .paused(lastProgress(appID)) : nil
             tasks[appID] = nil
@@ -415,7 +386,7 @@ final class GameLibrary {
             statuses[appID] = .downloading(progress)
             updateBackgroundTask(progress)
             if Int(progress.fraction * 20) != before {
-                log.notice("Download \(appID): \(progress.completedBytes) of \(progress.totalBytes) bytes, \(progress.downloadedBytes) fetched")
+                log.notice("Download \(appID): \(progress.completedBytes) of \(progress.totalBytes) bytes")
             }
         }
     }
@@ -446,200 +417,27 @@ final class GameLibrary {
 
     private static func prepareFolder(_ folder: URL) throws {
         let fm = FileManager.default
-        for sub in ["base", "patch/game", "saves"] {
+        for sub in ["patch/game", "saves"] {
             try fm.createDirectory(at: folder.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
         }
-        // The game can always be downloaded again; keep gigabytes out of iCloud device backups.
-        var base = folder.appendingPathComponent("base", isDirectory: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try base.setResourceValues(values)
     }
 
     /// Detects the engine and writes `game.json`. Detection reads a few small files, off the main actor.
-    private nonisolated static func finish(
-        appID: UInt32, name: String, folder: URL, install: DepotInstall, depots: [InstalledDepot], branch: String?
+    @concurrent private static func finish(
+        appID: UInt32, name: String, folder: URL, install: SourceInstall, size: UInt64
     ) async throws -> GameRecord {
-        let engine = EngineDetection.detect(gameRoot: install.root)
-        let size = install.sizeOnDisk()
-        let record = GameRecord(appID: appID, name: name, engine: engine, depots: depots, installedAt: .now, sizeBytes: size,
-                                branch: branch)
+        var base = install.root
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try base.setResourceValues(values)
+        let engine = EngineDetection.detect(gameRoot: base)
+        let record = GameRecord(appID: appID, name: name, engine: engine, installedAt: .now, sizeBytes: size)
         try encoder.encode(record).write(to: folder.appendingPathComponent("game.json"), options: .atomic)
         return record
     }
 
-    // MARK: - Saves (Steam Cloud)
-
-    private(set) var steamCloud: [UInt32: SaveSyncState] = [:]
-
-    /// Bumped when the check changes, so cached answers are asked again.
-    private static let steamCloudCheckVersion = 3
-
-    /// Whether a game uses Steam Cloud at all on PC (a cloud quota or save rules in its
-    /// app info), cached across launches; nil until asked.
-    private(set) var steamCloudSupport: [UInt32: Bool] = {
-        guard UserDefaults.standard.integer(forKey: "steamCloudSupportVersion") == GameLibrary.steamCloudCheckVersion else { return [:] }
-        let saved = UserDefaults.standard.dictionary(forKey: "steamCloudSupport") as? [String: Bool] ?? [:]
-        return Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in UInt32(key).map { ($0, value) } })
-    }()
-
-    /// Whether the game's cloud save rules name a folder Shiori maps onto `saves/` (KiriKiri
-    /// games that write the cloud through Steam's API instead have none); nil until asked.
-    private(set) var steamCloudMapped: [UInt32: Bool] = {
-        guard UserDefaults.standard.integer(forKey: "steamCloudSupportVersion") == GameLibrary.steamCloudCheckVersion else { return [:] }
-        let saved = UserDefaults.standard.dictionary(forKey: "steamCloudMapped") as? [String: Bool] ?? [:]
-        return Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in UInt32(key).map { ($0, value) } })
-    }()
-
-    /// Looks up whether the game has Steam Cloud (a read-only app info request).
-    func loadSteamCloudSupport(_ appID: UInt32) async {
-        guard steamCloudSupport[appID] == nil, case .loggedOn = await session.state,
-              let app = try? await session.appInfo([appID]).first else { return }
-        // Steam lists the feature as store category 23 ("Steam Cloud"); save rules count too.
-        // A quota alone doesn't: Steam gives some games one they never use (Ne no Kami).
-        let category = app.keyValues[path: "common", "category", "category_23"]?.value == "1"
-        let ufs = UFSConfig(app: app)
-        let supported = category || !ufs.saveRules.isEmpty
-        log.info("Steam Cloud for \(appID): category \(category), quota \(ufs.quota ?? 0), rules \(ufs.saveRules.count)")
-        steamCloudSupport[appID] = supported
-        steamCloudMapped[appID] = ufs.saveRules.contains(where: SteamCloudSync.mapsToSaves)
-        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: steamCloudSupport.map { (String($0.key), $0.value) }),
-                                  forKey: "steamCloudSupport")
-        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: steamCloudMapped.map { (String($0.key), $0.value) }),
-                                  forKey: "steamCloudMapped")
-        UserDefaults.standard.set(Self.steamCloudCheckVersion, forKey: "steamCloudSupportVersion")
-    }
-
-    func isSteamCloudEnabled(_ appID: UInt32) -> Bool {
-        UserDefaults.standard.object(forKey: "steamCloudSaves.\(appID)") as? Bool ?? true
-    }
-
-    func setSteamCloud(_ appID: UInt32, enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: "steamCloudSaves.\(appID)")
-        if enabled { Task { await pullSteamCloud(appID: appID) } }
-    }
-
-    /// Whether this game's saves are the PC's own files, so Steam Cloud may sync them at all:
-    /// Artemis, Luca and CatSystem2 save in Shiori's own format (a PC save pulled over them,
-    /// or one of theirs pushed over a PC save, would break both); KiriKiri and Siglus only
-    /// when the game's cloud rules name the save folder. Every Steam Cloud pull and push
-    /// checks it, whatever asked (Sync Now, the launcher, the TV page, catch-up, leaving).
-    func usesSteamCloud(_ appID: UInt32) -> Bool {
-        guard case let .installed(record) = statuses[appID] else { return false }
-        switch record.engine?.engine {
-        case "artemis", "luca", "catsystem2": return false
-        case "kirikiri", "siglus": return steamCloudMapped[appID] == true
-        default: return true
-        }
-    }
-
-    /// Brings newer Steam Cloud saves down. Read-only towards Steam.
-    func pullSteamCloud(appID: UInt32) async {
-        // Nothing to bring down for games without Steam Cloud.
-        if steamCloudSupport[appID] == false { return }
-        guard usesSteamCloud(appID) else {
-            log.notice("Steam Cloud \(appID): skipped, this game's saves aren't the PC's")
-            return
-        }
-        guard isSteamCloudEnabled(appID), case let .installed(record) = statuses[appID] else { return }
-        guard case .loggedOn = await session.state else {
-            steamCloud[appID] = .failed("Not connected to Steam")
-            log.notice("Steam Cloud \(appID): skipped, not logged on")
-            return
-        }
-        let saves = folder(appID: appID, name: record.name).appendingPathComponent("saves", isDirectory: true)
-        steamCloud[appID] = .syncing
-        do {
-            let result = try await SteamCloudSync.pull(session: session, appID: appID, saves: saves)
-            steamCloud[appID] = .synced(.now, result.summary)
-            log.notice("Steam Cloud \(appID): \(result.summary, privacy: .public); unmapped \(result.unmapped, privacy: .public)")
-        } catch {
-            steamCloud[appID] = .failed(Self.message(for: error))
-            log.error("Steam Cloud \(appID) failed: \(String(describing: error), privacy: .public)")
-        }
-    }
-
-    /// Whether saves made here may go up to Steam Cloud. Not for games run on a newer Ren'Py
-    /// than their PC build: the PC's older engine might not load what the newer one wrote.
-    func canUploadSteamCloud(_ appID: UInt32) -> Bool {
-        // A debug dry run walks the upload paths without writing anything to Steam.
-        guard SteamCloudSync.uploadsEnabled || SteamCloudSync.dryRunUploads, isSteamCloudEnabled(appID) else { return false }
-        guard case let .installed(record) = statuses[appID], let engine = record.engine else { return true }
-        return RenPyEngine.savesMatchPC(engine)
-    }
-
-    /// Uploads changed saves (newer here, different contents) to Steam Cloud, backing up each
-    /// cloud copy it replaces first. Returns whether it ran without a failed file; a
-    /// successful push is recorded for the next launch's catch-up.
-    @discardableResult
-    func pushSteamCloud(appID: UInt32) async -> Bool {
-        guard uploadsToSteamCloud(appID), case let .installed(record) = statuses[appID],
-              case .loggedOn = await session.state
-        else { return false }
-        let saves = folder(appID: appID, name: record.name).appendingPathComponent("saves", isDirectory: true)
-        let started = Date()
-        let newest = SavePushLedger.newestSave(in: saves)
-        steamCloud[appID] = .syncing
-        do {
-            let result = try await SteamCloudSync.push(session: session, appID: appID, saves: saves)
-            steamCloud[appID] = .synced(.now, result.summary)
-            log.notice("Steam Cloud upload \(appID): \(result.summary, privacy: .public), backup \(result.backupFolder?.path ?? "none", privacy: .private)")
-            guard result.dryRun || result.failed.isEmpty else { return false }
-            SavePushLedger.record(result.dryRun ? .steamCloudDryRun : .steamCloud, appID: appID, pushedAt: started, newestSave: newest)
-            return true
-        } catch {
-            steamCloud[appID] = .failed(Self.message(for: error))
-            log.error("Steam Cloud upload \(appID) failed: \(String(describing: error), privacy: .public)")
-            return false
-        }
-    }
-
-    /// Whether this game's saves go up to Steam Cloud from here: the upload switches and the
-    /// Ren'Py runtime rule (`canUploadSteamCloud`), plus per engine the rules for leaving a
-    /// game: KiriKiri and Siglus only when the cloud rules name the save folder; Artemis, Luca
-    /// and CatSystem2 never (Shiori's own save format).
-    func uploadsToSteamCloud(_ appID: UInt32) -> Bool {
-        canUploadSteamCloud(appID) && usesSteamCloud(appID)
-    }
-
-    /// Spec order: Steam Cloud first, then iCloud.
     func syncAllSaveLocations(appID: UInt32) async {
-        await pullSteamCloud(appID: appID)
-        await pushSteamCloud(appID: appID)
         await syncSaves(appID: appID, direction: .both)
-    }
-
-    /// Tells Steam a play session is starting (read-only), logging any other device's
-    /// operation still pending. Sent where leaving the game ends the session with
-    /// `finishSteamCloudSession`.
-    private func sendSteamCloudLaunchIntent(appID: UInt32) async {
-        guard case .loggedOn = await session.state else { return }
-        let pending = (try? await session.cloudLaunchIntent(appID: appID, clientID: SteamCloudSync.clientID)) ?? []
-        for operation in pending {
-            log.notice("Steam Cloud: \(operation.machineName, privacy: .public) is \(operation.description, privacy: .public)")
-        }
-    }
-
-    /// For the moment a game quits, just before Shiori exits: upload to Steam Cloud and
-    /// tell Steam the session is over, waiting up to `timeout` for it.
-    private func finishSteamCloudSession(appID: UInt32) async {
-        guard uploadsToSteamCloud(appID), case let .installed(record) = statuses[appID],
-              case .loggedOn = await session.state
-        else { return }
-        let saves = folder(appID: appID, name: record.name).appendingPathComponent("saves", isDirectory: true)
-        let started = Date()
-        let newest = SavePushLedger.newestSave(in: saves)
-        let result = try? await SteamCloudSync.push(session: session, appID: appID, saves: saves)
-        if let result, result.dryRun || result.failed.isEmpty {
-            SavePushLedger.record(result.dryRun ? .steamCloudDryRun : .steamCloud, appID: appID, pushedAt: started, newestSave: newest)
-        }
-        // A dry run tells Steam nothing.
-        if !SteamCloudSync.dryRunUploads {
-            try? await session.cloudExitSyncDone(appID: appID, clientID: SteamCloudSync.clientID,
-                                                 uploadsCompleted: result?.failed.isEmpty ?? false,
-                                                 uploadsRequired: !(result?.uploaded.isEmpty ?? true))
-        }
-        log.notice("Steam Cloud on exit \(appID): \(result?.summary ?? "failed", privacy: .public)")
     }
 
     // MARK: - Saves (iCloud)
@@ -658,19 +456,15 @@ final class GameLibrary {
 
     /// What Play is doing before the game appears.
     enum LaunchPhase: Equatable {
-        case steamCloud, iCloud, starting
+        case iCloud, starting
 
         var label: String {
             switch self {
-            case .steamCloud: "Getting Steam Cloud saves…"
             case .iCloud: "Getting iCloud saves…"
             case .starting: "Starting…"
             }
         }
     }
-
-    /// The library entry for a game (with picked artwork), for the launch cover. Set by the app.
-    var libraryEntry: (UInt32) -> LibraryGame? = { _ in nil }
 
     /// Told when a game's download finishes and it's installed (app id, game folder), so the
     /// patches chosen before the download install. Set by the app.
@@ -733,7 +527,7 @@ final class GameLibrary {
     // Saves can be left behind: the app force quit or crashed before pushing, or iOS ended
     // its background time first. Each push is recorded (`SavePushLedger`); a game whose save
     // files are newer than its last push gets pushed before anything is pulled over them:
-    // iCloud at launch, Steam Cloud once signed in, and both before a game's pre-play pull.
+    // at launch and before a game starts.
     // The usual rules hold: newest wins per file, and the older copy is kept.
 
     private nonisolated static func ledgerCheck(_ destination: SavePushLedger.Destination, appID: UInt32, saves: URL) async -> SavePushLedger.Check {
@@ -754,37 +548,6 @@ final class GameLibrary {
         await syncSaves(appID: appID, direction: .push)
     }
 
-    private var steamCatchUps: [UInt32: Task<Void, Never>] = [:]
-
-    /// Uploads the game's changed saves to Steam Cloud if any are newer than its last
-    /// upload, for games allowed to upload. Without a record yet, the saves on disk become
-    /// the baseline instead (nothing is uploaded on the first check).
-    func catchUpSteamCloud(appID: UInt32) async {
-        if let running = steamCatchUps[appID] { return await running.value }
-        guard uploadsToSteamCloud(appID), let saves = savesFolder(appID) else { return }
-        let destination: SavePushLedger.Destination = SteamCloudSync.dryRunUploads ? .steamCloudDryRun : .steamCloud
-        let task = Task {
-            switch await Self.ledgerCheck(destination, appID: appID, saves: saves) {
-            case .upToDate:
-                return
-            case let .unknown(newest):
-                SavePushLedger.record(destination, appID: appID, pushedAt: newest, newestSave: newest)
-                log.notice("Catch-up \(appID): first Steam Cloud check; saves up to \(newest, privacy: .public) taken as the baseline")
-            case let .pending(newest, lastPush):
-                guard case .loggedOn = await session.state else {
-                    log.notice("Catch-up \(appID): saves from \(newest, privacy: .public) wait for Steam sign-in")
-                    return
-                }
-                log.notice("Catch-up \(appID): saves from \(newest, privacy: .public) never reached Steam Cloud (last upload \(lastPush?.description ?? "none", privacy: .public)); uploading\(destination == .steamCloudDryRun ? " (dry run)" : "", privacy: .public)")
-                await pushSteamCloud(appID: appID)
-            }
-        }
-        steamCatchUps[appID] = task
-        await task.value
-        steamCatchUps[appID] = nil
-    }
-
-    /// Once signed in to Steam: every installed game's Steam Cloud catch-up.
     #if DEBUG
     /// The screenshot library: saves shown as synced a few minutes ago, as on a device that
     /// has been syncing.
@@ -792,21 +555,9 @@ final class GameLibrary {
         let when = Date.now.addingTimeInterval(-540)
         for appID in installedAppIDs {
             saveSync[appID] = .synced(when, "Up to date")
-            steamCloud[appID] = .synced(when, "Up to date")
-            steamCloudSupport[appID] = true
         }
     }
     #endif
-
-    func catchUpSteamCloudAll() async {
-        for appID in installedAppIDs { await catchUpSteamCloud(appID: appID) }
-    }
-
-    /// Before a game's pre-play pull: send up what this device has that never went up.
-    private func catchUp(appID: UInt32) async {
-        await catchUpICloud(appID: appID)
-        await catchUpSteamCloud(appID: appID)
-    }
 
     // MARK: - Saves on going to the background
 
@@ -824,10 +575,7 @@ final class GameLibrary {
 
     private var backgroundSave: (id: UIBackgroundTaskIdentifier, steps: Task<Void, Never>, deadline: Task<Void, Never>)?
 
-    /// The app went to the background with a game running (the game is still running, so its
-    /// Steam Cloud session stays open). Like Steam's sync on exit, inside one background task:
-    /// let the game's autosave land, copy the saves to iCloud, then upload changed files to
-    /// Steam Cloud where this game may upload. Whatever doesn't finish is caught up next launch.
+    /// Wait for the autosave, then push it to iCloud within the background time limit.
     func saveRunningGameForBackground() {
         guard backgroundSave == nil, let appID = runningGameAppID, case let .installed(record) = statuses[appID],
               let saves = savesFolder(appID) else { return }
@@ -878,20 +626,6 @@ final class GameLibrary {
         } else {
             log.notice("Background save \(appID) step 2, iCloud: off for this game")
         }
-        guard !Task.isCancelled else { return }
-
-        // 3. Steam Cloud: changed files only, each replaced cloud copy backed up first; the
-        // app session isn't ended (the game is still running).
-        guard uploadsToSteamCloud(appID) else {
-            log.notice("Background save \(appID) step 3, Steam Cloud: this game doesn't upload from here")
-            return
-        }
-        guard case .loggedOn = await session.state else {
-            log.notice("Background save \(appID) step 3, Steam Cloud: not signed in; caught up next launch")
-            return
-        }
-        let pushed = await pushSteamCloud(appID: appID)
-        log.notice("Background save \(appID) step 3, Steam Cloud\(SteamCloudSync.dryRunUploads ? " (dry run)" : "", privacy: .public): \(pushed ? "done" : "didn't finish", privacy: .public), \(String(describing: self.steamCloud[appID] ?? .idle), privacy: .public)")
     }
 
     /// Waits for the game's save files to stop changing (at least a second, at most
@@ -935,9 +669,6 @@ final class GameLibrary {
         shiori_renpy_restore_hub()
         let background = UIApplication.shared.beginBackgroundTask(withName: "Save sync after game")
         Task {
-            // At most 20 s: a task group would wait for a slow upload even after cancelAll,
-            // so race the upload against a timer and go on with whichever finishes first.
-            await Self.firstOf(seconds: 20) { await self.finishSteamCloudSession(appID: appID) }
             pushRunningGameSaves()
             log.notice("Session \(appID) closed after save sync (game status \(status))")
             UIApplication.shared.endBackgroundTask(background)
@@ -1007,8 +738,7 @@ final class GameLibrary {
     }
 
     /// Erases a game's saves for a fresh start: this device's move to a backup, and the iCloud
-    /// copy is deleted, with a marker so the other devices set theirs aside too. Steam Cloud
-    /// isn't touched. Not while the game is open.
+    /// copy is deleted, with a marker so the other devices set theirs aside too.
     func eraseSaves(appID: UInt32) async throws {
         guard runningGameAppID != appID, let saves = savesFolder(appID) else { return }
         if let running = syncTasks[appID] { await running.value }
@@ -1020,7 +750,7 @@ final class GameLibrary {
     }
 
     /// One step before a game starts, shown on the Play button, given `seconds` at most: iCloud
-    /// can wait indefinitely on a new or just-restored iPhone, and Steam or GitHub on a poor
+    /// can wait indefinitely on a new or just-restored iPhone, and GitHub on a poor
     /// network. Past that the game starts with what's here, and the step finishes behind it.
     private func launchStep(_ phase: LaunchPhase, appID: UInt32, seconds: Double, _ work: @escaping @Sendable () async -> Void) async {
         launching = (appID, phase)
@@ -1074,7 +804,6 @@ final class GameLibrary {
             if let ended = oldValue, kirikiriSession == nil, ended.appID != 0 {
                 Task {
                     await syncSaves(appID: ended.appID, direction: .push)
-                    if steamCloudMapped[ended.appID] == true { await finishSteamCloudSession(appID: ended.appID) }
                 }
             }
         }
@@ -1087,7 +816,6 @@ final class GameLibrary {
             if let ended = oldValue, siglusSession == nil, ended.appID != 0 {
                 Task {
                     await syncSaves(appID: ended.appID, direction: .push)
-                    if steamCloudMapped[ended.appID] == true { await finishSteamCloudSession(appID: ended.appID) }
                 }
             }
         }
@@ -1118,31 +846,22 @@ final class GameLibrary {
         guard playBlocker(appID: appID) == nil, tasks[appID] == nil, launching == nil,
               case let .installed(record) = statuses[appID], let engine = record.engine
         else { return }
+        let entry = sources.source(appID)?.game
+        let title = entry?.name ?? record.name
         #if os(iOS)
         // The first game on an engine: its controls first, before the engine takes the screen.
-        if ControlsGuide.shared.interceptPlay(appID: appID, engine: engine.engine, gameName: record.name) { return }
+        if ControlsGuide.shared.interceptPlay(appID: appID, engine: engine.engine, gameName: title) { return }
         #endif
         let folder = folder(appID: appID, name: record.name)
         if ["artemis", "kirikiri", "siglus", "luca", "catsystem2"].contains(engine.engine) {
-            // ArtemisKit's saves aren't the PC's format, so no Steam Cloud; iCloud mirrors them.
-            // KiriKiri's and Siglus's are the PC's own: Steam Cloud too, for games whose cloud
-            // rules name savedata/ (games that write the cloud through Steam's API aren't mapped).
             launching = (appID, .iCloud)
-            let entry = libraryEntry(appID)
             let coverFolder = Self.runtimeCache(appID: appID).appendingPathComponent("cover", isDirectory: true)
             Task {
                 // The cover's art downloads while saves sync (usually from URLCache).
                 async let cover = Self.fetchCover(hero: entry?.hero ?? entry?.header, logo: entry?.logo, into: coverFolder)
                 // Saves left behind here go up before anything is pulled over them.
-                await launchStep(.iCloud, appID: appID, seconds: 15) { await self.catchUp(appID: appID) }
+                await launchStep(.iCloud, appID: appID, seconds: 15) { await self.catchUpICloud(appID: appID) }
                 await launchStep(.iCloud, appID: appID, seconds: 20) { await self.syncSaves(appID: appID, direction: .pull) }
-                if !["artemis", "luca", "catsystem2"].contains(engine.engine), steamCloudMapped[appID] == true {
-                    await launchStep(.steamCloud, appID: appID, seconds: 20) {
-                        await self.pullSteamCloud(appID: appID)
-                        // The session's start, to match finishSteamCloudSession when it's left.
-                        if await self.uploadsToSteamCloud(appID) { await self.sendSteamCloudLaunchIntent(appID: appID) }
-                    }
-                }
                 #if !os(tvOS)
                 if engine.engine == "kirikiri" {
                     let runtimeCache = URL.cachesDirectory.appendingPathComponent("KiriKiri/\(folder.lastPathComponent)", isDirectory: true)
@@ -1154,7 +873,7 @@ final class GameLibrary {
                 let (heroFile, logoFile) = await cover
                 let art = LaunchCover.Art(hero: heroFile.flatMap { UIImage(contentsOfFile: $0.path) },
                                           logo: logoFile.flatMap { UIImage(contentsOfFile: $0.path) },
-                                          title: record.name)
+                                          title: title)
                 launching = nil
                 if engine.engine == "kirikiri" {
                     kirikiriSession = ArtemisSession(appID: appID, folder: folder, cover: art)
@@ -1177,18 +896,12 @@ final class GameLibrary {
         let saves = folder.appendingPathComponent("saves", isDirectory: true)
         try? FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
         playingAppID = appID
-        let entry = libraryEntry(appID)
         let coverFolder = Self.runtimeCache(appID: appID).appendingPathComponent("cover", isDirectory: true)
         Task {
             // The launch cover's art downloads while saves sync (usually from URLCache).
             async let cover = Self.fetchCover(hero: entry?.hero ?? entry?.header, logo: entry?.logo, into: coverFolder)
             // Saves left behind here go up first, so the pulls never overwrite them.
-            await launchStep(.iCloud, appID: appID, seconds: 15) { await self.catchUp(appID: appID) }
-            // Bring down saves made elsewhere first: Steam Cloud (the PC), then iCloud.
-            await launchStep(.steamCloud, appID: appID, seconds: 20) {
-                await self.pullSteamCloud(appID: appID)
-                if await self.canUploadSteamCloud(appID) { await self.sendSteamCloudLaunchIntent(appID: appID) }
-            }
+            await launchStep(.iCloud, appID: appID, seconds: 15) { await self.catchUpICloud(appID: appID) }
             await launchStep(.iCloud, appID: appID, seconds: 20) { await self.syncSaves(appID: appID, direction: .pull) }
             launching = (appID, .starting)
             PlayHistory.shared.recordLaunch(appID) // Home's "last played" (synced), as the game takes over.
@@ -1196,7 +909,7 @@ final class GameLibrary {
             for (name, file) in [("SHIORI_COVER_HERO", heroFile), ("SHIORI_COVER_LOGO", logoFile)] {
                 if let file { setenv(name, file.path, 1) } else { unsetenv(name) }
             }
-            setenv("SHIORI_COVER_TITLE", record.name, 1)
+            setenv("SHIORI_COVER_TITLE", title, 1)
             log.notice("Launching \(appID) with Ren'Py \(engine.version ?? "?", privacy: .public)")
             // Start from a run-loop block, not the main dispatch queue: the game runs inside
             // this call for as long as it plays, and SDL's nested run loop can only drain the
@@ -1254,7 +967,7 @@ final class GameLibrary {
                   (response as? HTTPURLResponse).map({ (200 ..< 300).contains($0.statusCode) }) ?? true,
                   let image = UIImage(data: data)
             else { return nil }
-            // Steam logos sit on a wide transparent canvas; keep only the mark.
+            // Logos sit on a wide transparent canvas; keep only the mark.
             let saved = name == "logo" ? (trimmingTransparentMargins(image)?.pngData() ?? data) : data
             let file = folder.appendingPathComponent(name)
             return (try? saved.write(to: file)) != nil ? file : nil
@@ -1264,69 +977,6 @@ final class GameLibrary {
         return await (heroFile, logoFile)
     }
 
-    #if os(tvOS)
-    // MARK: - Games tvOS cleared
-
-    /// Installed games by app id, in UserDefaults, which tvOS keeps: everything else Shiori
-    /// writes on Apple TV is in Caches, which tvOS may clear (game.json and the install
-    /// bookkeeping included), so this is how Shiori knows what it had.
-    private static let installedKey = "tvInstalledGames"
-
-    private static func remember(appID: UInt32, name: String) {
-        var games = UserDefaults.standard.dictionary(forKey: installedKey) as? [String: String] ?? [:]
-        guard games[String(appID)] != name else { return }
-        games[String(appID)] = name
-        UserDefaults.standard.set(games, forKey: installedKey)
-    }
-
-    private static func forget(appID: UInt32) {
-        var games = UserDefaults.standard.dictionary(forKey: installedKey) as? [String: String] ?? [:]
-        guard games.removeValue(forKey: String(appID)) != nil else { return }
-        UserDefaults.standard.set(games, forKey: installedKey)
-    }
-
-    /// Games being downloaded again because tvOS cleared some or all of their files.
-    private(set) var restoring: Set<UInt32> = []
-    private var checkingCleared = false
-
-    /// Finds installed games that lost files to tvOS and downloads what's missing (only
-    /// those files: the depot writer re-fetches a file that's absent or the wrong size).
-    /// A game whose folder went entirely is downloaded again from scratch. Needs Steam, so
-    /// it runs once signed in, and again when the app comes back to the foreground.
-    func restoreClearedGames() {
-        guard !checkingCleared else { return }
-        checkingCleared = true
-        let remembered = UserDefaults.standard.dictionary(forKey: Self.installedKey) as? [String: String] ?? [:]
-        var installedChecks: [(UInt32, String, DepotInstall)] = []
-        for (key, name) in remembered {
-            guard let appID = UInt32(key), tasks[appID] == nil, !queue.contains(appID) else { continue }
-            switch statuses[appID] {
-            case .installed:
-                installedChecks.append((appID, name, install(appID: appID, folder: folder(appID: appID, name: name))))
-            case nil, .notInstalled:
-                // The whole game, game.json with it.
-                log.notice("tvOS cleared \(appID); downloading it again")
-                restoring.insert(appID)
-                statuses[appID] = .notInstalled
-                startDownload(appID: appID, name: name)
-            default:
-                break // Paused or failed: the person decides.
-            }
-        }
-        let checks = installedChecks
-        Task {
-            let missing = await Task.detached(priority: .utility) {
-                checks.map { ($0.0, $0.1, $0.2.missingFileCount() ?? 0) }
-            }.value
-            for (appID, name, count) in missing where count > 0 && tasks[appID] == nil {
-                log.notice("tvOS cleared \(count) files of \(appID); downloading them again")
-                restoring.insert(appID)
-                startDownload(appID: appID, name: name)
-            }
-            checkingCleared = false
-        }
-    }
-    #endif
 
     // MARK: - Verify
 
@@ -1337,7 +987,7 @@ final class GameLibrary {
         tasks[appID] = Task {
             do {
                 let report = try await Task.detached(priority: .userInitiated) {
-                    try await install.verify { progress in
+                    try install.verify { progress in
                         Task { @MainActor in
                             if case .verifying = self.statuses[appID] { self.statuses[appID] = .verifying(progress) }
                         }
@@ -1379,13 +1029,13 @@ final class GameLibrary {
 
     private func performDelete(appID: UInt32, name: String) {
         let folder = folder(appID: appID, name: name)
-        try? install(appID: appID, folder: folder).removeState()
+        try? FileManager.default.removeItem(at: install(appID: appID, folder: folder).stateDirectory)
+        moves.remove(appID)
         try? FileManager.default.removeItem(at: Self.runtimeCache(appID: appID))
         try? FileManager.default.removeItem(at: folder)
-        #if os(tvOS)
-        Self.forget(appID: appID)
-        restoring.remove(appID)
-        #endif
+        if sources.source(appID)?.location.isLocal == true {
+            do { try sources.remove(appID) } catch { sources.libraryError = error.localizedDescription }
+        }
         statuses[appID] = nil
         verifyReports[appID] = nil
         updateIdleTimer()
@@ -1468,8 +1118,7 @@ final class GameLibrary {
 
     // MARK: - App lifecycle
 
-    /// iOS suspends the app shortly after it leaves the screen, which would stall the CDN
-    /// requests mid-flight. Pause cleanly instead and pick up again on return.
+    /// Pause when suspended and pick up again on return.
     func didEnterBackground() {
         // With a continued-processing task the download keeps going; otherwise pause it.
         guard backgroundTask == nil, let appID = activeDownload, let task = tasks[appID] else { return }
@@ -1494,7 +1143,7 @@ final class GameLibrary {
     }
 
     private static func message(for error: Error) -> String {
-        (error as? SteamError)?.description ?? error.localizedDescription
+        error.localizedDescription
     }
 
     private nonisolated static let encoder: JSONEncoder = {
@@ -1559,17 +1208,5 @@ struct ProgressGate {
         lastTime = now
         lastStep = step
         return true
-    }
-}
-
-private extension DepotInstall {
-    /// Total size of the files in `base/`.
-    func sizeOnDisk() -> UInt64 {
-        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey])
-        var total: UInt64 = 0
-        while let url = files?.nextObject() as? URL {
-            total += UInt64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        }
-        return total
     }
 }

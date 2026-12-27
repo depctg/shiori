@@ -2,7 +2,6 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-import SteamKit
 import SwiftUI
 
 /// A portrait capsule with the game's download state over it.
@@ -31,10 +30,8 @@ struct CapsuleCard: View {
     /// Before download: what the game runs on, from its manifests. Green when playable.
     @ViewBuilder private var engineBadge: some View {
         if status == .notInstalled, let scan = engineScans.result(for: game.appID), scan.error == nil {
-            // A beta that plays (WORLD END ECONOMiCA's KiriKiri/Ren'Py originals) counts.
-            let beta = Playability(scan.engine, appID: game.appID) == .playable ? nil : scan.playableBranch
-            let playable = Playability(scan.engine, appID: game.appID) == .playable || beta != nil
-            let label = beta.map { "\(Playability.badge($0.engine)) (beta)" } ?? Playability.badge(scan.engine, appID: game.appID)
+            let playable = Playability(scan.engine, appID: game.appID) == .playable
+            let label = Playability.badge(scan.engine, appID: game.appID)
             Text(label)
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.white)

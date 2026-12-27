@@ -3,7 +3,6 @@
 // https://mozilla.org/MPL/2.0/.
 
 #if os(iOS)
-import SteamKit
 import SwiftUI
 import UIKit
 

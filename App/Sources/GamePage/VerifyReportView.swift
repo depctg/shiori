@@ -2,10 +2,9 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-import SteamKit
 import SwiftUI
 
-/// What the last Verify Files found: everything matching Steam, or the files that differ.
+/// What the last Verify Files found: everything matching the download, or the files that differ.
 struct VerifyReportView: View {
     let report: VerifyReport
     let patchCount: Int
@@ -15,10 +14,10 @@ struct VerifyReportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if report.isClean {
-                Label("All \(report.checkedFiles) files match Steam", systemImage: "checkmark.seal.fill")
+                Label("All \(report.checkedFiles) files match the original download", systemImage: "checkmark.seal.fill")
                     .foregroundStyle(.teal)
             } else {
-                Label("\(report.problems.count) of \(report.checkedFiles) files differ from Steam", systemImage: "exclamationmark.triangle.fill")
+                Label("\(report.problems.count) of \(report.checkedFiles) files differ from the original download", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.yellow)
                 ForEach(report.problems.keys.sorted().prefix(Self.shown), id: \.self) { path in
                     VStack(alignment: .leading, spacing: 2) {

@@ -9,7 +9,7 @@ import SwiftUI
 /// actions, then shelves: Continue Playing, Downloading, Ready to Play, games that play in
 /// Shiori but aren't downloaded, and the start of your Visual Novels.
 struct HomeView: View {
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(LibraryCuration.self) private var curation
     @Environment(EngineScanStore.self) private var engineScans
@@ -22,7 +22,7 @@ struct HomeView: View {
 
     var body: some View {
         let _ = RenderProbe.hit("HomeView")
-        let shelves = HomeShelves(library: steam.library, games: games, curation: curation,
+        let shelves = HomeShelves(library: sources.library, games: games, curation: curation,
                                   engineScans: engineScans, history: .shared)
         let capsuleWidth = sizeClass == .regular ? ShowcaseMetrics.wideShelfCapsule : ShowcaseMetrics.shelfCapsule
         LibraryStack(path: $path) {
@@ -70,6 +70,7 @@ struct HomeView: View {
             .ignoresSafeArea(edges: shelves.featured == nil ? [] : .top)
             .scrollOverscroll($overscroll)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+            .frame(maxWidth: .infinity)
             .overlay {
                 if shelves.isEmpty { HomePlaceholder().frame(maxWidth: .infinity, maxHeight: .infinity) }
             }
@@ -80,21 +81,20 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(shelves.featured == nil ? .large : .inline)
             .libraryDestinations()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { ConnectionStatus() }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("Add to Visual Novels", systemImage: "plus", action: shell.addGame)
+                    Button("Game Sources", systemImage: "plus", action: shell.addGame)
                     SettingsButton()
                 }
             }
             #if DEBUG
-            .task(id: steam.library.count) { openRequestedGame() }
+            .task(id: sources.library.count) { openRequestedGame() }
             #endif
         }
     }
 
     /// Collections, the one with the game played or saved most recently first, then by name.
     private var collectionShelf: [(collection: LibraryCollection, games: [LibraryGame])] {
-        let byID = Dictionary(steam.library.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(sources.library.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
         let history = PlayHistory.shared
         return collections.collections
             .map { collection in
@@ -118,7 +118,7 @@ struct HomeView: View {
     /// `-ShioriOpenGame <appid>` opens that game's screen once the library loads.
     private func openRequestedGame() {
         let appID = UserDefaults.standard.integer(forKey: "ShioriOpenGame")
-        if path.isEmpty, let game = steam.library.first(where: { $0.appID == appID }) { path = [.game(game)] }
+        if path.isEmpty, let game = sources.library.first(where: { $0.appID == appID }) { path = [.game(game)] }
     }
     #endif
 }

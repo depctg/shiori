@@ -21,9 +21,7 @@ final class GamePageModel {
     var importingPatch = false
     var confirmingRemovePatches = false
     var confirmingDelete = false
-    /// A Steam version picked for a game that's already (partly) downloaded, awaiting confirmation.
-    var pendingBranch: String?
-    var choosingArtwork = false
+    var choosingMetadata = false
     var browsingArchives = false
     /// Ren'Py's Phone Layout for this game (synced through `SyncedPreferences`).
     private(set) var phoneLayout: Bool
@@ -36,17 +34,6 @@ final class GamePageModel {
     func setPhoneLayout(_ on: Bool) {
         phoneLayout = on
         RenPyEngine.setPhoneLayout(on, appID: appID)
-    }
-
-    /// Switches the Steam version: at once before anything is downloaded, else after asking
-    /// (the game's files are downloaded again).
-    func chooseBranch(_ branch: String, game: LibraryGame, games: GameLibrary) {
-        guard branch != games.branch(for: appID) else { return }
-        if !games.isOnDevice(appID) {
-            games.setBranch(branch, for: appID, name: game.name)
-        } else {
-            pendingBranch = branch
-        }
     }
 
     func reloadPatches(folder: URL) {

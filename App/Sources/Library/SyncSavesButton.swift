@@ -5,7 +5,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// Sync Now for a downloaded game's saves (iCloud and Steam Cloud), spinning while a sync
+/// Sync Now for a downloaded game's saves (iCloud), spinning while a sync
 /// it started runs. The background syncs Shiori runs on its own (at launch, on returning to
 /// the foreground) don't spin it, or the button flickered every time the app opened.
 /// A circular glass button sized by the surrounding `controlSize`, for rows of actions.
@@ -15,7 +15,7 @@ struct SyncSavesButton: View {
 
     @State private var requested = false
 
-    private var syncing: Bool { games.saveSync[appID] == .syncing || games.steamCloud[appID] == .syncing }
+    private var syncing: Bool { games.saveSync[appID] == .syncing }
     private var spinning: Bool { requested && syncing }
 
     var body: some View {

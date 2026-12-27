@@ -6,12 +6,10 @@
 // Apple TV's Settings, a sheet over its library. iPhone and iPad have `SettingsScreen`.
 import SwiftUI
 
-/// Account and storage. Cloud-save toggles join in the cloud phases.
+/// Storage on Apple TV.
 struct SettingsView: View {
-    @Environment(SteamModel.self) private var steam
     @Environment(GameLibrary.self) private var games
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmingSignOut = false
 
     private var installed: [GameRecord] {
         games.installedRecords.values
@@ -30,14 +28,6 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Steam account") {
-                    if let name = steam.accountName {
-                        LabeledContent("Signed in as", value: name)
-                    }
-                    LabeledContent("Games in library", value: "\(steam.library.count)")
-                    Button("Sign out", role: .destructive) { confirmingSignOut = true }
-                }
-
                 Section {
                     ForEach(installed, id: \.appID) { record in
                         LabeledContent(record.name, value: record.sizeBytes.formatted(.byteCount(style: .file)))
@@ -50,25 +40,8 @@ struct SettingsView: View {
                 } header: {
                     Text("Storage")
                 } footer: {
-                    #if os(tvOS)
-                    Text("tvOS may clear downloaded games when it needs space; Shiori downloads them again. Saves sync off this Apple TV.")
-                    #else
-                    Text("Downloaded games are kept out of iCloud device backups; they can always be downloaded again.")
-                    #endif
+                    Text("tvOS may clear downloaded games when it needs space.")
                 }
-
-                Section {
-                    Toggle("Upload saves to Steam Cloud", isOn: Binding(
-                        get: { SteamCloudSync.uploadsEnabled },
-                        set: { SteamCloudSync.uploadsEnabled = $0 }
-                    ))
-                } header: {
-                    Text("Steam Cloud")
-                } footer: {
-                    Text("Saves always download from Steam Cloud. With uploads on, saves made here go up when a game closes, replacing the PC's copy if it's older; Shiori keeps a backup of every cloud file it replaces.")
-                }
-
-                SteamGridDBKeySection()
 
                 Section {
                     LabeledContent("Ren'Py runtime", value: RenPyEngine.runtimeVersion)
@@ -78,14 +51,6 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .inlineNavigationTitle()
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Sign out of Steam?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) {
-                    Task { await steam.signOut() }
-                    dismiss()
-                }
-            } message: {
-                Text("Also signs out your other devices. Downloaded games stay.")
-            }
         }
     }
 }

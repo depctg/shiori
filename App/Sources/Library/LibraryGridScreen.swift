@@ -9,7 +9,7 @@ import SwiftUI
 /// sidebar Recently Played and each engine.
 struct LibraryGridScreen: View {
     let section: LibrarySection
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(LibraryCuration.self) private var curation
     @Environment(EngineScanStore.self) private var engineScans
@@ -39,7 +39,7 @@ struct LibraryGridScreen: View {
             traitsCache[game.appID] = found
             return found
         }
-        let inSection = steam.library.filter { game in
+        let inSection = sources.library.filter { game in
             section.contains(game, traits: traits(game), games: games, curation: curation, history: history)
         }
         // Recently Played is always newest first.
@@ -71,7 +71,7 @@ struct LibraryGridScreen: View {
         let items = offersGrouping && grouped ? LibraryGridItem.grouping(shown, collections: collections) : shown.map(LibraryGridItem.game)
         LibraryStack(path: $path) {
             ScrollView {
-                if let error = steam.libraryError {
+                if let error = sources.libraryError {
                     Text(error)
                         .font(.callout)
                         .foregroundStyle(.red)
@@ -81,6 +81,7 @@ struct LibraryGridScreen: View {
                     .padding(.vertical, 8)
                     .environment(\.collectionScope, collectionScope(shown: shown))
             }
+            .frame(maxWidth: .infinity)
             .overlay {
                 if shown.isEmpty {
                     if filters.isActive, !entries.isEmpty {
@@ -90,12 +91,11 @@ struct LibraryGridScreen: View {
                     }
                 }
             }
-            .refreshable { await steam.loadLibrary() }
+            .refreshable { engineScans.scan(entries.map { $0.game.id }, force: true) }
             .navigationTitle(section.title)
             .navigationSubtitle(subtitle(shown: shown.count, total: entries.count))
             .libraryDestinations()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { ConnectionStatus() }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     LibraryFilterMenu(filters: $filters, entries: entries, showsDownload: section != .installed)
                     if section != .recentlyPlayed {
@@ -111,7 +111,7 @@ struct LibraryGridScreen: View {
                         }
                     }
                     if section == .visualNovels {
-                        Button("Add to Visual Novels", systemImage: "plus", action: shell.addGame)
+                        Button("Game Sources", systemImage: "plus", action: shell.addGame)
                     }
                     SettingsButton()
                 }

@@ -73,6 +73,7 @@ final class PlayerReports {
     /// A game started: its clock runs until `ended`. A clock still running at the next launch
     /// means the session ended unexpectedly (the app was closed or crashed).
     func started(appID: UInt32, name: String, engine: String, engineVersion: String?) {
+        guard appID < 0x8000_0000 else { return }
         if running?.appID == appID { return }
         if let running { ended(appID: running.appID) }
         var totals = totals(appID)

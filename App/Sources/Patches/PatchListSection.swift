@@ -2,10 +2,9 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-import SteamKit
 import SwiftUI
 
-/// The top of a game's Patches card: its Steam DLC, and the patches the public patch list
+/// The top of a game's Patches card: the patches the public patch list
 /// knows for it, each with what it is, who made it and where it's from (linked), and Install,
 /// Update or Remove. Before the game is downloaded the list is shown too, and Install queues a
 /// patch to install when the download finishes.
@@ -14,16 +13,15 @@ struct PatchListSection: View {
     let gameFolder: URL
     /// Called after a patch is installed or removed, so the card's file list refreshes.
     let onChange: () -> Void
-    /// Told whether the section has anything to show (DLC or patches), so a host can
+    /// Told whether the section has anything to show (patches), so a host can
     /// collapse its row when it's empty.
     var onContentChange: (Bool) -> Void = { _ in }
 
     @Environment(PatchListStore.self) private var patchList
     @Environment(PatchInstaller.self) private var installer
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(\.openURL) private var openURL
-    @State private var allDLCs: [DLCInfo]?
     #if os(iOS)
     private var denpasoft: DenpasoftAccount { .shared }
     #endif
@@ -51,19 +49,16 @@ struct PatchListSection: View {
 
     /// The listed patches the account's store preferences allow (18+ ones, Denpasoft's among
     /// them, only with adult content on).
-    private var patches: [PatchListStore.Patch] { patchList.patches(for: appID, allowingAdult: steam.allowsAdultContent) }
-    /// The game's DLC the account's store preferences allow, by Steam's content descriptors.
-    private var dlcs: [DLCInfo]? { allDLCs?.filter { steam.allows(contentDescriptors: $0.contentDescriptors) } }
-    private var hasContent: Bool { !(dlcs ?? []).isEmpty || !patches.isEmpty }
+    private var patches: [PatchListStore.Patch] { patchList.patches(for: appID, allowingAdult: false) }
+    private var hasContent: Bool { !patches.isEmpty }
     private var record: GameRecord? { games.record(for: appID) }
     /// Patches install into a downloaded game; before that they're queued.
     private var gameInstalled: Bool { record != nil }
-    private var libraryGame: LibraryGame? { steam.library.first { $0.appID == appID } }
+    private var libraryGame: LibraryGame? { sources.library.first { $0.appID == appID } }
 
     var body: some View {
         let _ = RenderProbe.hit("PatchListSection")
         VStack(alignment: .leading, spacing: 14) {
-            if let dlcs, !dlcs.isEmpty { dlcList(dlcs) }
             if !patches.isEmpty {
                 Text("From the patch list").font(.subheadline.weight(.semibold))
                 ForEach(patches) { patch in row(patch) }
@@ -80,10 +75,6 @@ struct PatchListSection: View {
         .task(id: gameInstalled) {
             // Patches queued for a download that finished while their hook couldn't run.
             if gameInstalled, installer.queued[appID] != nil { installer.installQueued(appID: appID, gameFolder: gameFolder) }
-        }
-        .task(id: steam.isLoggedOn) {
-            guard steam.isLoggedOn, allDLCs == nil else { return }
-            allDLCs = try? await steam.session.dlcs(appID: appID)
         }
         .onChange(of: installer.installed[appID]) { onChange() }
         .onChange(of: hasContent, initial: true) { _, has in onContentChange(has) }
@@ -138,41 +129,6 @@ struct PatchListSection: View {
         case let .remove(patch): "Remove \(patch.name)?"
         case nil: ""
         }
-    }
-
-    // MARK: Steam DLC
-
-    @ViewBuilder private func dlcList(_ dlcs: [DLCInfo]) -> some View {
-        Text("Steam DLC").font(.subheadline.weight(.semibold))
-        ForEach(dlcs) { dlc in
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(dlc.name).font(.subheadline)
-                    Text(dlcStatus(dlc)).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                if dlc.owned, !dlc.depotIDs.isEmpty, !isInstalled(dlc) {
-                    Button("Download") {
-                        if let game = steam.library.first(where: { $0.appID == appID }) { games.download(game) }
-                    }
-                    .patchButtonStyle()
-                    .font(.caption)
-                } else if dlc.owned {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.teal)
-                }
-            }
-        }
-    }
-
-    private func isInstalled(_ dlc: DLCInfo) -> Bool {
-        let installed = Set(record?.depots.map(\.depotID) ?? [])
-        return dlc.depotIDs.contains { installed.contains($0) }
-    }
-
-    private func dlcStatus(_ dlc: DLCInfo) -> String {
-        guard dlc.owned else { return "Not owned" }
-        if dlc.depotIDs.isEmpty { return "Owned · no files of its own" }
-        return isInstalled(dlc) ? "Owned · installed with the game" : "Owned · not downloaded"
     }
 
     // MARK: Patch list
@@ -285,9 +241,6 @@ struct PatchListSection: View {
             #else
             EmptyView()
             #endif
-        } else if let dlc = patch.files.first?.dlc, dlcs?.first(where: { $0.appID == dlc })?.owned == true {
-            Label("Owned", systemImage: "checkmark.circle.fill")
-                .font(.caption).foregroundStyle(.teal)
         } else if let link = externalLink(patch) {
             Button("Open", systemImage: "arrow.up.right") { openURL(link) }
                 .patchButtonStyle().font(.caption)
@@ -387,12 +340,11 @@ struct PatchListSection: View {
         denpasoftProduct(patch) == nil && patch.files.contains { $0.sha256 == nil }
     }
 
-    /// A patch Shiori can't download itself (a shop's or Steam's product page, a page that needs
+    /// A patch Shiori can't download itself (a shop's product page, a page that needs
     /// a browser, a Windows installer): Open takes the link to Safari, out of the app.
     private func externalLink(_ patch: PatchListStore.Patch) -> URL? {
         guard let file = patch.files.first, let url = URL(string: file.url),
               let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
-        if file.host == "steam", let dlc = file.dlc, dlcs?.first(where: { $0.appID == dlc })?.owned == true { return nil }
         if patch.status == "unsupported" || file.installer == true { return patch.source.pageURL ?? url }
         return url
     }

@@ -10,7 +10,7 @@ import SwiftUI
 /// bottom. Everything is driven by the focus engine, so the Siri Remote and a controller
 /// work the same way.
 struct TVHomeView: View {
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(LibraryCuration.self) private var curation
     @AppStorage("libraryFilter") private var filter: LibraryFilter = .visualNovels
@@ -21,7 +21,7 @@ struct TVHomeView: View {
     @FocusState private var focusedCard: UInt32?
 
     private var shelf: [LibraryGame] {
-        steam.library.filter { game in
+        sources.library.filter { game in
             switch filter {
             case .visualNovels: curation.isVisualNovel(game)
             case .installed: games.isOnDevice(game.appID)
@@ -56,9 +56,9 @@ struct TVHomeView: View {
             .defaultFocus($focusedCard, hero?.appID)
             #if DEBUG
             // `-ShioriOpenGame <appid>` opens that game's page once the library loads.
-            .task(id: steam.library.count) {
+            .task(id: sources.library.count) {
                 let appID = UserDefaults.standard.integer(forKey: "ShioriOpenGame")
-                if path.isEmpty, let game = steam.library.first(where: { $0.appID == appID }) { path = [game] }
+                if path.isEmpty, let game = sources.library.first(where: { $0.appID == appID }) { path = [game] }
                 // `-ShioriOpenScreen downloads|settings` opens that screen.
                 switch UserDefaults.standard.string(forKey: "ShioriOpenScreen") {
                 case "downloads": showingDownloads = true
@@ -70,7 +70,7 @@ struct TVHomeView: View {
         }
         .environment(\.colorScheme, .dark)
         .fullScreenCover(isPresented: $showingDownloads) {
-            DownloadsView(library: steam.library)
+            DownloadsView(library: sources.library)
                 .background { TVCoverBackground(game: hero) }
                 .environment(\.colorScheme, .dark)
         }
@@ -154,7 +154,7 @@ struct TVHomeView: View {
                 ProgressView(value: progress.fraction).frame(maxWidth: 520)
             }
             HStack(spacing: 24) {
-                let primary = TVGameText.primaryAction(game, games: games, steam: steam)
+                let primary = TVGameText.primaryAction(game, games: games, sources: sources)
                 Button {
                     primary.run()
                 } label: {
@@ -171,14 +171,12 @@ struct TVHomeView: View {
     }
 
     @ViewBuilder private var placeholder: some View {
-        if steam.isLoadingLibrary, steam.library.isEmpty {
-            ProgressView("Loading library…")
-        } else if filter == .installed {
+        if filter == .installed {
             ContentUnavailableView("Nothing downloaded yet", systemImage: "arrow.down.circle",
                                    description: Text("Choose Visual Novels, pick a game and download it."))
         } else {
             ContentUnavailableView("No visual novels", systemImage: "books.vertical",
-                                   description: Text("None of your games has Steam's Visual Novel tag."))
+                                   description: Text("Add game sources in Files on iPhone or iPad."))
         }
     }
 
@@ -349,9 +347,6 @@ enum TVGameText {
     }
 
     static func statusLine(_ game: LibraryGame, games: GameLibrary) -> String {
-        if games.restoring.contains(game.appID), case let .downloading(progress) = games.status(for: game.appID) {
-            return "Restoring files tvOS cleared · \(progress.fraction.formatted(.percent.precision(.fractionLength(0))))"
-        }
         switch games.status(for: game.appID) {
         case let .installed(record):
             if let phase = games.launchPhase(for: game.appID) { return phase.label }
@@ -368,7 +363,7 @@ enum TVGameText {
         }
     }
 
-    static func primaryAction(_ game: LibraryGame, games: GameLibrary, steam: SteamModel) -> Action {
+    static func primaryAction(_ game: LibraryGame, games: GameLibrary, sources: SourceLibrary) -> Action {
         let appID = game.appID
         switch games.status(for: appID) {
         case .installed:
@@ -376,11 +371,11 @@ enum TVGameText {
             if games.playBlocker(appID: appID) != nil { return Action(title: "Not playable yet", symbol: "exclamationmark.triangle", isEnabled: false) {} }
             return Action(title: "Play", symbol: "play.fill") { games.play(appID: appID) }
         case .notInstalled:
-            return Action(title: "Download", symbol: "arrow.down.circle.fill", isEnabled: steam.isLoggedOn) { games.download(game) }
+            return Action(title: "Download", symbol: "arrow.down.circle.fill", isEnabled: true) { games.download(game) }
         case .queued, .preparing, .downloading:
             return Action(title: "Pause", symbol: "pause.fill") { games.pause(appID: appID) }
         case .paused, .failed:
-            return Action(title: "Resume", symbol: "arrow.down.circle.fill", isEnabled: steam.isLoggedOn) {
+            return Action(title: "Resume", symbol: "arrow.down.circle.fill", isEnabled: true) {
                 games.resume(appID: appID, name: game.name)
             }
         case .verifying:

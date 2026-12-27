@@ -6,13 +6,12 @@
 import SwiftUI
 
 /// Your progress: when you last played or saved, how many saves there are, and where they
-/// sync (iCloud between your devices, Steam Cloud with the PC), with Sync Now.
+/// sync between devices, with Sync Now.
 struct SavesSection: View {
     let game: LibraryGame
     let record: GameRecord
     @Environment(GameLibrary.self) private var games
     @State private var iCloud = false
-    @State private var steamCloud = false
     @State private var syncRequested = false
     @State private var confirmingErase = false
     @State private var erasing = false
@@ -20,11 +19,7 @@ struct SavesSection: View {
 
     private var appID: UInt32 { game.appID }
     private var history: PlayHistory { .shared }
-    private var syncing: Bool { games.saveSync[appID] == .syncing || games.steamCloud[appID] == .syncing }
-
-    /// Artemis, Luca and CatSystem2 saves are Shiori's own format; KiriKiri's and Siglus's are
-    /// the PC's, and sync when the game's cloud rules name its save folder.
-    private var engineUsesSteamCloud: Bool { games.usesSteamCloud(appID) }
+    private var syncing: Bool { games.saveSync[appID] == .syncing }
 
     var body: some View {
         GamePageSection(title: "Saves", footer: footer) {
@@ -40,7 +35,6 @@ struct SavesSection: View {
                     }
                 }
             }
-            steamCloudRow
             GamePageRow {
                 Button(action: syncNow) {
                     HStack {
@@ -76,7 +70,6 @@ struct SavesSection: View {
         }
         .onAppear(perform: loadToggles)
         .onChange(of: iCloud) { _, on in setICloud(on) }
-        .onChange(of: steamCloud) { _, on in setSteamCloud(on) }
         .onChange(of: syncing) { _, now in if !now { syncRequested = false; refreshSaves() } }
         .task(id: appID) { refreshSaves() }
     }
@@ -94,40 +87,6 @@ struct SavesSection: View {
         return GamePageValueRow(title: "Saves", value: slots == 0 ? "None yet" : slots.formatted())
     }
 
-    @ViewBuilder private var steamCloudRow: some View {
-        if games.steamCloudSupport[appID] == false {
-            GamePageValueRow(title: "Steam Cloud", value: "Not used by this game")
-        } else if !engineUsesSteamCloud {
-            GamePageValueRow(title: "Steam Cloud", value: "Not available",
-                             detail: "PC saves for this engine don't sync.")
-        } else {
-            GamePageRow {
-                VStack(alignment: .leading, spacing: 2) {
-                    Toggle(isOn: $steamCloud) { Label("Steam Cloud", systemImage: "cloud") }
-                    if steamCloud {
-                        Text(GameText.sync(games.steamCloud[appID]))
-                            .font(.footnote)
-                            .foregroundStyle(syncColour(games.steamCloud[appID]))
-                        Text(steamCloudNote)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-    }
-
-    private var steamCloudNote: String {
-        if !SteamCloudSync.uploadsEnabled {
-            return "Saves download before you play. Uploads are off in Settings."
-        }
-        if games.canUploadSteamCloud(appID) {
-            return "Syncs when you start and stop; cloud copies are backed up first."
-        }
-        return "Saves download before you play. Saves made here don't upload: the PC's older Ren'Py might not load them."
-    }
-
     private var footer: String {
         "If two devices change the same save, the older copy goes to saves/conflicts."
     }
@@ -142,7 +101,6 @@ struct SavesSection: View {
 
     private func loadToggles() {
         iCloud = games.isCloudSaveEnabled(appID)
-        steamCloud = games.isSteamCloudEnabled(appID)
     }
 
     /// Only a change the player made: loading the toggles mustn't start a sync.
@@ -150,13 +108,8 @@ struct SavesSection: View {
         if on != games.isCloudSaveEnabled(appID) { games.setCloudSave(appID, enabled: on) }
     }
 
-    private func setSteamCloud(_ on: Bool) {
-        if on != games.isSteamCloudEnabled(appID) { games.setSteamCloud(appID, enabled: on) }
-    }
-
     private var eraseMessage: String {
-        let base = "Saves, settings and read text are erased here, in iCloud and on your other devices."
-        return engineUsesSteamCloud && steamCloud ? base + " Steam Cloud saves download again when you play." : base
+        "Saves, settings and read text are erased here, in iCloud and on your other devices."
     }
 
     private func erase() {

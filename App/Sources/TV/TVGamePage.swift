@@ -9,7 +9,7 @@ import SwiftUI
 /// column of actions at the left, and tiles about its saves and storage along the bottom.
 struct TVGamePage: View {
     let game: LibraryGame
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(LibraryCuration.self) private var curation
     @Environment(EngineScanStore.self) private var engineScans
@@ -48,7 +48,7 @@ struct TVGamePage: View {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Patches for \(game.name)").font(.title2.bold())
                     PatchListSection(appID: appID, gameFolder: games.folder(appID: appID, name: game.name)) {}
-                    Text("Patches install into this game's patch folder; Remove puts the game back as Steam delivered it.")
+                    Text("Patches install into this game's patch folder; Remove puts the game back as downloaded.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(60)
@@ -58,7 +58,7 @@ struct TVGamePage: View {
         .confirmationDialog("Delete \(game.name)?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) { games.delete(appID: appID, name: game.name) }
         } message: {
-            Text("Removes the game from this Apple TV, with its patches and the saves kept here. Saves synced to Steam Cloud or iCloud stay there.")
+            Text("Removes the game from this Apple TV, with its patches and the saves kept here.")
         }
     }
 
@@ -83,7 +83,7 @@ struct TVGamePage: View {
 
     private var actions: some View {
         VStack(alignment: .leading, spacing: 18) {
-            let primary = TVGameText.primaryAction(game, games: games, steam: steam)
+            let primary = TVGameText.primaryAction(game, games: games, sources: sources)
             Button {
                 primary.run()
             } label: {
@@ -98,16 +98,13 @@ struct TVGamePage: View {
                     Label("Sync Saves", systemImage: "arrow.triangle.2.circlepath")
                         .frame(width: 520, alignment: .leading)
                 }
-                .disabled(games.saveSync[appID] == .syncing || games.steamCloud[appID] == .syncing)
+                .disabled(games.saveSync[appID] == .syncing)
             }
             Button {
                 showingMore = true
             } label: {
                 Label("More…", systemImage: "ellipsis")
                     .frame(width: 520, alignment: .leading)
-            }
-            if !steam.isLoggedOn, let reason = steam.offlineReason, record == nil {
-                Text(reason).font(.callout).foregroundStyle(.secondary)
             }
         }
         .focusSection()
@@ -145,7 +142,6 @@ struct TVGamePage: View {
         HStack(spacing: 24) {
             tile("Runs on", engineLine)
             tile("iCloud", syncText(games.saveSync[appID], none: "Not synced yet", unavailable: "Not on Apple TV yet"))
-            tile("Steam Cloud", syncText(games.steamCloud[appID], none: games.steamCloudSupport[appID] == false ? "Not used by this game" : "Not synced yet"))
             tile("Storage", record == nil ? "Not downloaded" : "On this Apple TV")
         }
     }

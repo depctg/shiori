@@ -13,7 +13,7 @@ struct CollectionPage: View {
     /// Opened from Installed or a filtered grid: only that part of it, until Show All.
     var scope: CollectionScope?
     @Environment(LibraryCollections.self) private var collections
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(EngineScanStore.self) private var engineScans
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -58,7 +58,7 @@ struct CollectionPage: View {
     }
 
     private func page(_ whole: LibraryCollection) -> some View {
-        let byID = Dictionary(steam.library.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(sources.library.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
         let scope = activeScope(whole)
         let collection = scope.map { scope in whole.filtered { scope.admits($0, library: games) } } ?? whole
         let members = collection.inReleaseOrder.compactMap { byID[$0] }

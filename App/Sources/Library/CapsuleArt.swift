@@ -3,7 +3,6 @@
 // https://mozilla.org/MPL/2.0/.
 
 import Kingfisher
-import SteamKit
 import SwiftUI
 
 /// 600×900 library art, falling back to the landscape header, then to the name.

@@ -6,16 +6,14 @@
 import SwiftUI
 
 /// The game page's More menu: everything the page's sections offer, in one place (the
-/// Visual Novels list, artwork, Steam version, engine check, Phone Layout, files, patches,
+/// Visual Novels list, metadata, engine check, Phone Layout, files, patches,
 /// delete).
 struct GamePageMoreMenu: View {
     let game: LibraryGame
     let model: GamePageModel
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
     @Environment(LibraryCuration.self) private var curation
     @Environment(EngineScanStore.self) private var engineScans
-    @Environment(CompatibilityStore.self) private var compatibility
 
     private var appID: UInt32 { game.appID }
 
@@ -27,10 +25,7 @@ struct GamePageMoreMenu: View {
             installedEngine: record.map { $0.engine?.engine ?? "" },
             hasPartialDownload: record == nil && games.isOnDevice(appID),
             hasPatches: !model.patchFiles.isEmpty,
-            branch: games.branch(for: appID),
-            isLoggedOn: steam.isLoggedOn,
-            phoneLayout: model.phoneLayout,
-            suggestedBranch: BranchHint.find(for: game, games: games, engineScans: engineScans, compatibility: compatibility)?.branch
+            phoneLayout: model.phoneLayout
         )
     }
 
@@ -46,24 +41,12 @@ struct GamePageMoreMenu: View {
     @ViewBuilder private func items(_ state: GamePageMenuButton.State) -> some View {
         Button(state.isVisualNovel ? "Remove from Visual Novels" : "Add to Visual Novels",
                systemImage: state.isVisualNovel ? "eye.slash" : "plus.circle", action: toggleVisualNovel)
-        Button("Change Artwork…", systemImage: "photo.on.rectangle", action: changeArtwork)
-        if let branches = game.branches, branches.count > 1 {
-            Picker(selection: Binding(get: { state.branch }, set: chooseBranch)) {
-                ForEach(branches, id: \.name) { branch in
-                    VStack {
-                        Text(GameText.branch(branch.name, of: game))
-                        if branch.name == state.suggestedBranch { Text("Should work") }
-                    }
-                    .tag(branch.name)
-                }
-            } label: {
-                Label("Steam Version", systemImage: state.suggestedBranch != nil ? "exclamationmark.arrow.triangle.2.circlepath" : "arrow.triangle.branch")
-            }
-            .pickerStyle(.menu)
+        Button("Find Metadata…", systemImage: "text.magnifyingglass") { model.choosingMetadata = true }
+        if state.installedEngine == nil, !state.hasPartialDownload {
+            Button("Move to This Device", systemImage: "internaldrive") { games.download(game, move: true) }
         }
         if state.installedEngine == nil {
             Button("Check Engine Again", systemImage: "magnifyingglass", action: checkEngine)
-                .disabled(!state.isLoggedOn)
         }
         Divider()
         if state.installedEngine == RenPyEngine.id {
@@ -92,7 +75,6 @@ struct GamePageMoreMenu: View {
     }
 
     private func toggleVisualNovel() { curation.toggle(game) }
-    private func changeArtwork() { model.choosingArtwork = true }
     private func checkEngine() { engineScans.scan([appID], force: true) }
     private func setPhoneLayout(_ on: Bool) { model.setPhoneLayout(on) }
     private func browseArchives() { model.browsingArchives = true }
@@ -106,6 +88,5 @@ struct GamePageMoreMenu: View {
         ControlsGuide.shared.show(engine: engine, gameName: game.name)
     }
 
-    private func chooseBranch(_ branch: String) { model.chooseBranch(branch, game: game, games: games) }
 }
 #endif

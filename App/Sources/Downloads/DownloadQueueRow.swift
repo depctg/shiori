@@ -3,7 +3,6 @@
 // https://mozilla.org/MPL/2.0/.
 
 #if os(iOS)
-import SteamKit
 import SwiftUI
 
 /// A download waiting, paused or stopped: its art, name, state and progress, and Pause or
@@ -11,7 +10,6 @@ import SwiftUI
 struct DownloadQueueRow: View {
     let game: LibraryGame
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
 
     private var status: GameLibrary.Status { games.status(for: game.appID) }
 

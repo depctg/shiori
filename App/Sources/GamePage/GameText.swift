@@ -4,7 +4,7 @@
 
 import Foundation
 
-/// How the game page words engines, versions and Steam branches.
+/// How the game page words engines and versions.
 enum GameText {
     /// "Ren'Py 8.1.3", "Artemis", or "Engine not recognised".
     static func engine(_ engine: EngineMatch?) -> String {
@@ -16,15 +16,6 @@ enum GameText {
     /// The first three parts of a version: `7.3.5.606` → `7.3.5`.
     static func shortVersion(_ version: String) -> String {
         version.split(separator: ".").prefix(3).joined(separator: ".")
-    }
-
-    /// "Default" for public; a beta's name, with Steam's description when it has one.
-    static func branch(_ name: String, of game: LibraryGame) -> String {
-        if name == "public" { return "Default" }
-        if let description = game.branches?.first(where: { $0.name == name })?.description, !description.isEmpty {
-            return "\(name) (\(description))"
-        }
-        return name
     }
 
     /// Why a game does or doesn't play, in a sentence.

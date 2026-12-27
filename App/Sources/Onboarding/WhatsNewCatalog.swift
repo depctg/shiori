@@ -28,7 +28,7 @@ enum WhatsNewCatalog {
                 WhatsNewFeature(
                     systemImage: "icloud.and.arrow.up",
                     title: "Saves Sync When You Leave",
-                    detail: "Saves go up to iCloud and Steam Cloud when you leave a game or switch apps."
+                    detail: "Saves go up to iCloud when you leave a game or switch apps."
                 ),
                 WhatsNewFeature(
                     systemImage: "line.3.horizontal.decrease.circle",

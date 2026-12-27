@@ -5,14 +5,13 @@
 #if os(tvOS)
 // Apple TV's download queue, a sheet over its library. iPhone and iPad have the Downloads
 // tab (`DownloadsScreen`).
-import SteamKit
 import SwiftUI
 
 /// The download queue: the active download, then queued, paused and failed ones.
 struct DownloadsView: View {
     let library: [LibraryGame]
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(PatchInstaller.self) private var patches
     @Environment(\.dismiss) private var dismiss
 
@@ -105,7 +104,7 @@ private struct DownloadRow: View {
     let game: LibraryGame
     let status: GameLibrary.Status
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
 
     var body: some View {
         HStack(spacing: 12) {
@@ -151,7 +150,6 @@ private struct DownloadRow: View {
         case .paused, .failed:
             Button { games.resume(appID: game.appID, name: game.name) } label: { Image(systemName: "play.circle.fill").font(.title2) }
                 .buttonStyle(.borderless)
-                .disabled(!steam.isLoggedOn)
                 .accessibilityLabel("Resume")
         default:
             EmptyView()

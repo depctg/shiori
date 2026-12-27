@@ -9,12 +9,12 @@ import SwiftUI
 /// of the queue and patches being installed, with Pause All and Resume All.
 struct DownloadsScreen: View {
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(PatchInstaller.self) private var patches
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [LibraryRoute] = []
 
-    private func game(_ appID: UInt32) -> LibraryGame? { steam.library.first { $0.appID == appID } }
+    private func game(_ appID: UInt32) -> LibraryGame? { sources.library.first { $0.appID == appID } }
 
     /// The download running now (or preparing), shown large.
     private var active: LibraryGame? {
@@ -88,12 +88,10 @@ struct DownloadsScreen: View {
             .navigationSubtitle(subtitle)
             .libraryDestinations()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { ConnectionStatus() }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     // Both when some stopped (paused, or failed: a timeout) while others still run.
                     if canResumeAll {
                         Button("Resume All", systemImage: "arrow.clockwise.circle", action: resumeAll)
-                            .disabled(!steam.isLoggedOn)
                     }
                     if canPauseAll {
                         Button("Pause All", systemImage: "pause.circle", action: pauseAll)

@@ -1,8 +1,12 @@
 # Shiori
 
-A player for the visual novels you own, on iPhone, iPad and Apple TV. Sign in with your Steam account, download your PC games onto the device, add patches through the Files app, and play them with touch, a keyboard and pointer, or a controller.
+This fork plays visual novels you own on iPhone and iPad. Open **+** in the library or **Settings → Game Sources** and select ZIP files or folders in Files, one per game. Shiori checks their layout to identify the engine before installation.
 
-Shiori doesn't include or sell any games, and this repository holds no game content. It plays the games your account owns.
+- **Download** installs the game and keeps the link to the original in Files.
+- **Move to This Device** installs the game and uses that local copy as its source. The original in Files is untouched.
+- **Find Metadata** lets you search VNDB or Bangumi and choose a match for the title, artwork and release details.
+
+Shiori doesn't include or sell games. The links below refer to the upstream project.
 
 [Join the TestFlight beta](https://testflight.apple.com/join/p6CHjMne) · [Website](https://ocramer.com/apps/shiori) · [Support](https://ocramer.com/apps/shiori/support) · [Privacy Policy](https://ocramer.com/apps/shiori/privacy) · [Compatibility](https://compat.ocramer.com) · [Patches](https://github.com/OWCramer/shiori-patches)
 
@@ -19,7 +23,7 @@ Shiori runs each game on a native runtime for its engine. Each engine is its own
 | Luca System | [LucaKit](https://github.com/OWCramer/LucaKit) | Shiori's own interpreter (Swift) |
 | CatSystem2 | [CatSystemKit](https://github.com/OWCramer/CatSystemKit) | Shiori's own interpreter (Swift), and the E-mote renderer KiriKit uses |
 
-Movies use an LGPL build of FFmpeg (`Scripts/ffmpeg`, see below). Steam sign-in, downloads and Steam Cloud are `Packages/SteamKit`.
+Movies use an LGPL build of FFmpeg (`Scripts/ffmpeg`, see below).
 
 ## Building
 
@@ -28,7 +32,7 @@ Needs Xcode 26 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen), and 
 The engine frameworks are prebuilt into `Vendor/` (git-ignored) by each repository's scripts. Check the repositories out side by side:
 
 ```sh
-git clone https://github.com/OWCramer/shiori
+git clone https://github.com/depctg/shiori
 git clone https://github.com/OWCramer/KiriKit
 git clone https://github.com/OWCramer/SiglusKit
 git clone https://github.com/OWCramer/LucaKit

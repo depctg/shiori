@@ -12,7 +12,7 @@ import Observation
 /// on the iPad leads Home on the iPhone too. Saves come from each game's `saves/` folder
 /// (`SaveInventory`: real save slots only, not settings or read-text files), which also
 /// covers games played before Shiori kept a record, and saves that arrived from another
-/// device through iCloud or Steam Cloud.
+/// device through iCloud.
 @MainActor @Observable
 final class PlayHistory {
     static let shared = PlayHistory()

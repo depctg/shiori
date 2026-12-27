@@ -6,14 +6,12 @@
 import SwiftUI
 
 /// The top of the page's content, only when there's something to say: download progress,
-/// why the game won't play, what its engine is before download, and another Steam version
-/// that plays.
+/// why the game won't play, what its engine is before download.
 struct GamePageNotices: View {
     let game: LibraryGame
     let model: GamePageModel
     @Environment(GameLibrary.self) private var games
     @Environment(EngineScanStore.self) private var engineScans
-    @Environment(CompatibilityStore.self) private var compatibility
 
     private var appID: UInt32 { game.appID }
 
@@ -41,18 +39,9 @@ struct GamePageNotices: View {
                 GamePageCallout(title: "Checking the engine…", systemImage: "magnifyingglass")
             }
         }
-        if let hint = BranchHint.find(for: game, games: games, engineScans: engineScans, compatibility: compatibility) {
-            GamePageCallout(title: hint.scanned ? "Another version plays in Shiori" : "Another version may work",
-                            systemImage: "arrow.triangle.branch", tint: .orange,
-                            message: hint.detail) {
-                Button("Use This Version") { model.chooseBranch(hint.branch, game: game, games: games) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-            }
-        }
     }
 
-    /// "Ren'Py 7.4.11 · 803.7 MB", what the manifests say before download.
+    /// "Ren'Py 7.4.11 · 803.7 MB", what the files say before download.
     private func engineLine(_ scan: EngineScanResult) -> String {
         var engine = GameText.engine(scan.engine)
         if OnlineGames.contains(appID) { engine = scan.engine == nil ? OnlineGames.badge : "\(OnlineGames.badge) · \(engine)" }

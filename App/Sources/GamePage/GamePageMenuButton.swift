@@ -13,11 +13,7 @@ struct GamePageMenuButton: View, Equatable {
         var installedEngine: String?
         var hasPartialDownload: Bool
         var hasPatches: Bool
-        var branch: String
-        var isLoggedOn: Bool
         var phoneLayout: Bool
-        /// Another version that should play (`BranchHint`): marked in the menu.
-        var suggestedBranch: String?
     }
 
     let state: State
@@ -30,12 +26,6 @@ struct GamePageMenuButton: View, Equatable {
             items(state)
         } label: {
             GameActionLabel(title: "More", systemImage: "ellipsis", iconOnly: true)
-                // Another Steam version may play: the menu's Steam Version entry says which.
-                .overlay(alignment: .topTrailing) {
-                    if state.suggestedBranch != nil {
-                        Circle().fill(.orange).frame(width: 9, height: 9).offset(x: 6, y: -6)
-                    }
-                }
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)

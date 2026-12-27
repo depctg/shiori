@@ -4,7 +4,7 @@
 
 import Foundation
 
-/// When each game's saves last went up, to iCloud and to Steam Cloud separately, and the
+/// When each game's saves last went up, to iCloud, and the
 /// newest save file there was at the time. Lets the next launch tell whether saves were left
 /// behind (the app force quit, crashed, or ran out of background time before pushing) and
 /// push them before anything is pulled over them.
@@ -13,10 +13,6 @@ import Foundation
 enum SavePushLedger {
     enum Destination: String, CaseIterable, Sendable {
         case iCloud
-        case steamCloud
-        /// Steam Cloud pushes made as dry runs (debug builds), kept apart so a dry run never
-        /// counts as saves having gone up.
-        case steamCloudDryRun
     }
 
     struct Entry: Codable, Equatable, Sendable {

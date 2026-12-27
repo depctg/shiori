@@ -14,21 +14,26 @@ struct PrimaryGameButton: View {
     /// Stretches across the space it's given (the game page's row).
     var fillsWidth = false
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
+
+    @State private var choosingDownload = false
 
     var body: some View {
         let appID = game.appID
         switch games.stage(for: appID) {
         case .notInstalled:
-            action("Download", "arrow.down.circle.fill", .blue, perform: download)
-                .disabled(!steam.isLoggedOn)
+            action("Download", "arrow.down.circle.fill", .blue) { choosingDownload = true }
+                .confirmationDialog("Download \(game.name)?", isPresented: $choosingDownload, titleVisibility: .visible) {
+                    Button("Download", action: download)
+                    Button("Move to This Device") { games.download(game, move: true) }
+                } message: {
+                    Text("Download keeps the source in Files. Move uses the local copy as the source. Both leave the original untouched.")
+                }
         case .queued:
             action("Queued", "clock", .gray, perform: pause)
         case .preparing, .downloading:
             action("Pause", "pause.fill", .orange, perform: pause)
         case .paused, .failed:
             action("Resume", "arrow.down.circle.fill", .blue, perform: resume)
-                .disabled(!steam.isLoggedOn)
         case .verifying:
             action("Verifying…", "checkmark.shield", .gray) {}
                 .disabled(true)

@@ -10,7 +10,6 @@ struct DownloadQueueControl: View {
     let game: LibraryGame
     let status: GameLibrary.Status
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
 
     var body: some View {
         switch status {
@@ -24,7 +23,6 @@ struct DownloadQueueControl: View {
                 .labelStyle(.iconOnly)
                 .font(.title2)
                 .frame(minWidth: ShowcaseMetrics.minimumTap, minHeight: ShowcaseMetrics.minimumTap)
-                .disabled(!steam.isLoggedOn)
         default:
             EmptyView()
         }

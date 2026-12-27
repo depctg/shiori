@@ -30,12 +30,6 @@ struct CompatibilitySection: View {
                         Text(notes).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let branch = entry.branch {
-                    GamePageRow {
-                        Label("Play the \(branch) beta.", systemImage: "arrow.triangle.branch")
-                            .font(.subheadline)
-                    }
-                }
             } else {
                 GamePageRow {
                     Text("Not on the list.").foregroundStyle(.secondary)

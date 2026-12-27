@@ -22,7 +22,6 @@ struct CollectionHero: View {
     /// how many games the whole has, and the way to show them all.
     var scoped: (line: String, total: Int, showAll: () -> Void)?
     let downloadAll: () -> Void
-    @Environment(SteamModel.self) private var steam
     @State private var extensionHeight: CGFloat = 150
 
     private var metaLine: String {
@@ -80,12 +79,6 @@ struct CollectionHero: View {
                     }
                 }
                 .controlSize(.large)
-                if scoped == nil, !summary.toDownload.isEmpty, let reason = steam.offlineReason {
-                    Text(reason)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
             }
             .padding(.top, 16)
             .padding(.bottom, 28)
@@ -118,7 +111,6 @@ struct CollectionHero: View {
             }
             .buttonStyle(.glassProminent)
             .tint(.blue)
-            .disabled(!steam.isLoggedOn)
         }
     }
 }

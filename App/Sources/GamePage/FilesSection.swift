@@ -7,7 +7,7 @@ import SwiftUI
 import UIKit
 
 /// Files and storage: how much room the game takes, where its folder is, opening it in
-/// Files, Artemis's archive browser, verifying against Steam, and deleting it.
+/// Files, Artemis's archive browser, verifying the original files, and deleting it.
 struct FilesSection: View {
     let game: LibraryGame
     let record: GameRecord
@@ -19,11 +19,10 @@ struct FilesSection: View {
 
     var body: some View {
         GamePageSection(title: "Files & Storage",
-                        footer: "base holds Steam's files; patch holds your changes.") {
+                        footer: "The base folder holds the original files. Your changes go in patch.") {
             GamePageValueRow(title: "On this \(UIDevice.current.localizedModel)",
                              value: record.sizeBytes.formatted(.byteCount(style: .file)))
-            GamePageValueRow(title: "Downloaded", value: record.installedAt.formatted(date: .abbreviated, time: .omitted),
-                             detail: record.branch.map { "Steam version: \(GameText.branch($0, of: game))" })
+            GamePageValueRow(title: "Downloaded", value: record.installedAt.formatted(date: .abbreviated, time: .omitted))
             GamePageRow {
                 VStack(alignment: .leading, spacing: 2) {
                     Button("Open in Files", systemImage: "folder", action: openFolder)

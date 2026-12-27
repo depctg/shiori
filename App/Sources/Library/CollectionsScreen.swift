@@ -12,7 +12,7 @@ struct CollectionsScreen: View {
     /// Rows open collection pages (`LibraryRoute`) rather than editors.
     var opensPages = false
     @Environment(LibraryCollections.self) private var collections
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @State private var creating = false
 
     var body: some View {
@@ -60,7 +60,7 @@ struct CollectionsScreen: View {
     }
 
     private func row(_ collection: LibraryCollection) -> some View {
-        let lead = collection.inReleaseOrder.first.flatMap { appID in steam.library.first { $0.appID == appID } }
+        let lead = collection.inReleaseOrder.first.flatMap { appID in sources.library.first { $0.appID == appID } }
         var detail = "\(collection.allGames.count) game\(collection.allGames.count == 1 ? "" : "s")"
         if !collection.subgroups.isEmpty {
             detail += " · \(collection.subgroups.count) sub-group\(collection.subgroups.count == 1 ? "" : "s")"

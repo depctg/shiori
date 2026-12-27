@@ -14,7 +14,7 @@ struct CollectionGamePicker: View {
     /// The name field's placeholder; nil for no name field.
     var naming: String?
     let onDone: (_ name: String, _ games: [UInt32]) -> Void
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var library
     @Environment(LibraryCuration.self) private var curation
     @Environment(LibraryCollections.self) private var collections
@@ -36,7 +36,7 @@ struct CollectionGamePicker: View {
 
     private var candidates: [LibraryGame] {
         let query = search.trimmingCharacters(in: .whitespaces)
-        return steam.library.filter { game in
+        return sources.library.filter { game in
             if !query.isEmpty { return game.name.localizedStandardContains(query) }
             return initial.contains(game.appID) || curation.isVisualNovel(game) || library.isOnDevice(game.appID)
         }
@@ -107,7 +107,7 @@ struct CollectionGamePicker: View {
 
     private func confirm() {
         // Games in the order they appear in the library.
-        let order = steam.library.map(\.appID)
+        let order = sources.library.map(\.appID)
         onDone(name, order.filter(selection.contains))
         dismiss()
     }

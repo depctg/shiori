@@ -11,18 +11,9 @@ struct GamePageActionRow: View {
     let game: LibraryGame
     let model: GamePageModel
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
 
     private var isInstalled: Bool {
         games.stage(for: game.appID) == .installed
-    }
-
-    /// Whether the main action needs Steam (download, resume) while it can't be reached.
-    private var showsOfflineNote: Bool {
-        switch games.stage(for: game.appID) {
-        case .notInstalled, .paused, .failed: steam.offlineReason != nil
-        default: false
-        }
     }
 
     var body: some View {
@@ -35,12 +26,6 @@ struct GamePageActionRow: View {
                 }
             }
             .controlSize(.large)
-            if showsOfflineNote, let reason = steam.offlineReason {
-                Text(reason)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
         }
     }
 }

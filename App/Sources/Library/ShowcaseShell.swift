@@ -12,7 +12,7 @@ import SwiftUI
 /// section with counts, and Settings; narrower windows fall back to the tab bar, where
 /// those stay reachable through the sort and filter menus and the toolbar's Settings.
 struct ShowcaseShell: View {
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(PatchInstaller.self) private var patchInstaller
     @Environment(LibraryCuration.self) private var curation
@@ -29,10 +29,10 @@ struct ShowcaseShell: View {
         #if DEBUG
         // `-ShioriPreviewAccessory <appid>`: the mini player's layout without a download.
         let preview = UInt32(exactly: UserDefaults.standard.integer(forKey: "ShioriPreviewAccessory")) ?? 0
-        if preview != 0, let game = steam.library.first(where: { $0.appID == preview }) { return game }
+        if preview != 0, let game = sources.library.first(where: { $0.appID == preview }) { return game }
         #endif
         guard let appID = games.downloadItems.first else { return nil }
-        return steam.library.first { $0.appID == appID }
+        return sources.library.first { $0.appID == appID }
     }
 
     /// Installed games' folders, whose saves Home's shelves read.
@@ -63,7 +63,7 @@ struct ShowcaseShell: View {
         let _ = RenderProbe.hit("ShowcaseShell")
         @Bindable var shell = shell
         let engines = usesSidebar
-            ? SidebarEngines(library: steam.library, games: games, curation: curation,
+            ? SidebarEngines(library: sources.library, games: games, curation: curation,
                              engineScans: engineScans, compatibility: compatibility)
             : SidebarEngines.none
         TabView(selection: $shell.tab) {
@@ -152,7 +152,7 @@ struct ShowcaseShell: View {
         .environment(shell)
         .focusedSceneValue(shell)
         .sheet(isPresented: $shell.showingSettings) { SettingsScreen().environment(shell) }
-        .sheet(isPresented: $shell.showingAddGame) { AddVisualNovelView().environment(shell) }
+        .sheet(isPresented: $shell.showingAddGame) { NavigationStack { SourcesView(isSheet: true) } }
         .sheet(item: $shell.collectionSheet) { sheet in
             // Sheets don't reliably carry the shell's environment; Add to Collection reads
             // the shell (its New Collection… swaps sheets), which crashed without it.

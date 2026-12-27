@@ -3,7 +3,6 @@
 // https://mozilla.org/MPL/2.0/.
 
 #if os(iOS)
-import SteamKit
 import SwiftUI
 
 /// The download in progress, in the tab bar's accessory slot: art, name, progress, and
@@ -12,7 +11,6 @@ struct MiniDownload: View {
     let game: LibraryGame
     let open: () -> Void
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     private var status: GameLibrary.Status { games.status(for: game.appID) }

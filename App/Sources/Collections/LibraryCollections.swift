@@ -5,7 +5,7 @@
 import Foundation
 import Observation
 
-/// The library's collections (Phase 20): series suggested from Steam and VNDB, with the user's
+/// The library's collections (Phase 20): series suggested from game metadata and VNDB, with the user's
 /// edits over them, kept in iCloud Keychain like the Visual Novels tab's choices so every
 /// device shows the same groups.
 ///
@@ -66,11 +66,11 @@ final class LibraryCollections {
 
     /// Looks the Visual Novels tab's games up on VNDB (cached; only what's missing or stale),
     /// then suggests again with what it said.
-    func refreshVNDB(appIDs: [UInt32]) async {
+    func refreshVNDB(ids: [UInt32: String]) async {
         #if DEBUG
         if ScreenshotLibrary.isOn { return recompute() }
         #endif
-        await vndb.refresh(appIDs: appIDs)
+        await vndb.refresh(ids: ids)
         recompute()
     }
 

@@ -5,10 +5,10 @@
 #if os(iOS)
 import SwiftUI
 
-/// The Search tab: every game you own on Steam, by name or app ID, visual novels first and
+/// The Search tab: every game in the library, by name or app ID, visual novels first and
 /// then the rest of the library. Before typing, the games played most recently.
 struct LibrarySearchScreen: View {
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(LibraryCuration.self) private var curation
     @State private var query = ""
     @State private var path: [LibraryRoute] = []
@@ -16,13 +16,13 @@ struct LibrarySearchScreen: View {
     private var matches: [LibraryGame] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return [] }
-        return steam.library.filter { $0.name.localizedCaseInsensitiveContains(query) || String($0.appID) == query }
+        return sources.library.filter { $0.name.localizedCaseInsensitiveContains(query) || String($0.appID) == query }
     }
 
     /// Played or saved, newest first: a start before typing.
     private var recent: [LibraryGame] {
         let history = PlayHistory.shared
-        return steam.library
+        return sources.library
             .compactMap { game in history.lastActivity(game.appID).map { (game, $0.date) } }
             .sorted { $0.1 > $1.1 }
             .prefix(12)
@@ -57,7 +57,7 @@ struct LibrarySearchScreen: View {
                 }
             }
             .navigationTitle("Search")
-            .searchable(text: $query, prompt: "Your Steam games")
+            .searchable(text: $query, prompt: "Your games")
             .libraryDestinations()
         }
     }

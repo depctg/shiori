@@ -2,7 +2,6 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-import SteamKit
 import SwiftUI
 
 /// Download or verify progress at the foot of a capsule, over a dark scrim.

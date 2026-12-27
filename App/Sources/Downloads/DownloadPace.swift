@@ -2,7 +2,6 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-import SteamKit
 import SwiftUI
 
 /// "24.6 MB/s · About 3 minutes left", once there's enough to measure.

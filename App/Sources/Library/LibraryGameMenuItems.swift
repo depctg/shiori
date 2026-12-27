@@ -10,7 +10,6 @@ import SwiftUI
 struct LibraryGameMenuItems: View {
     let game: LibraryGame
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
     @Environment(LibraryCuration.self) private var curation
     @Environment(LibraryCollections.self) private var collections
     @Environment(ShellModel.self) private var shell: ShellModel?
@@ -29,12 +28,11 @@ struct LibraryGameMenuItems: View {
             Button("Open Folder in Files", systemImage: "folder", action: openFolder)
         case .notInstalled:
             Button("Download", systemImage: "arrow.down.circle", action: download)
-                .disabled(!steam.isLoggedOn)
+            Button("Move to This Device", systemImage: "internaldrive") { games.download(game, move: true) }
         case .preparing, .downloading, .queued:
             Button("Pause Download", systemImage: "pause", action: pause)
         case .paused, .failed:
             Button("Resume Download", systemImage: "arrow.down.circle", action: resume)
-                .disabled(!steam.isLoggedOn)
         case .verifying:
             EmptyView()
         }

@@ -2,7 +2,6 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-import SteamKit
 import SwiftUI
 
 /// While a game downloads, waits in the queue, is paused, failed or is being verified:

@@ -10,7 +10,7 @@ struct ShioriApp: App {
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #endif
-    @State private var steam: SteamModel
+    @State private var sources: SourceLibrary
     @State private var games: GameLibrary
     @State private var controllers = ControllerInput()
     @State private var curation = LibraryCuration()
@@ -28,12 +28,11 @@ struct ShioriApp: App {
         #if os(tvOS)
         PressFilter.install()
         #endif
-        APIKeyStore.steamGridDB.migrateToSynced()
         #if os(iOS)
-        WhatsNew.shared.checkAtLaunch() // Before the library cache is written: tells an update from a first install.
+        WhatsNew.shared.checkAtLaunch() // Before the source list is written: tells an update from a first install.
         #endif
         SyncedPreferences.reload() // Loads (and migrates) the synced per-game choices now.
-        // Other downloads (covers for the game runtime, SteamGridDB lookups) use URLCache.
+        // Other downloads (covers for the game runtime, metadata lookups) use URLCache.
         URLCache.shared = URLCache(memoryCapacity: 16 << 20, diskCapacity: 128 << 20)
         // Artwork: Kingfisher keeps decoded, downsampled images in memory and the originals
         // on disk, so scrolling the library doesn't decode art on the main thread again.
@@ -42,16 +41,14 @@ struct ShioriApp: App {
         images.memoryStorage.config.totalCostLimit = 150 << 20
         images.diskStorage.config.sizeLimit = 512 << 20
         images.diskStorage.config.expiration = .days(30)
-        let steam = SteamModel()
-        _steam = State(initialValue: steam)
-        let games = GameLibrary(session: steam.session)
-        games.libraryEntry = { [weak steam] appID in steam?.library.first { $0.appID == appID } }
+        let sources = SourceLibrary()
+        _sources = State(initialValue: sources)
+        let games = GameLibrary(sources: sources)
         let patchInstaller = PatchInstaller()
-        patchInstaller.allowsAdultContent = { [weak steam] in steam?.allowsAdultContent ?? false }
         games.onInstalled = { [weak patchInstaller] appID, folder in patchInstaller?.installQueued(appID: appID, gameFolder: folder) }
         _patchInstaller = State(initialValue: patchInstaller)
         _games = State(initialValue: games)
-        _engineScans = State(initialValue: EngineScanStore(session: steam.session))
+        _engineScans = State(initialValue: EngineScanStore(sources: sources))
         #if DEBUG
         if ScreenshotLibrary.isOn { games.showScreenshotSync() }
         #endif
@@ -60,7 +57,7 @@ struct ShioriApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(steam)
+                .environment(sources)
                 .environment(games)
                 .environment(controllers)
                 .environment(curation)
@@ -69,65 +66,49 @@ struct ShioriApp: App {
                 .environment(compatibility)
                 .environment(patchList)
                 .environment(patchInstaller)
-                .environment(steam.artwork)
                 .task { if !Self.screenshotLibrary { await games.syncAllSaves() } }
-                // Saves a game was left with (force quit, crash, background time ran out) go up
-                // to Steam Cloud first thing once signed in.
-                .task(id: steam.isLoggedOn) { if steam.isLoggedOn, !Self.screenshotLibrary { await games.catchUpSteamCloudAll() } }
-                .task { await compatibility.refresh() }
-                .task { await patchList.refresh() }
+                .task {
+                    if sources.library.contains(where: { !$0.isFilesGame }) {
+                        await compatibility.refresh()
+                        await patchList.refresh()
+                    }
+                }
                 #if os(iOS)
                 // A game's clock left running last time: that session ended unexpectedly.
                 .task { PlayerReports.shared.recoverUnfinishedSession() }
                 #endif
-                // Learn each visual novel's engine from its manifests, so the library and the
-                // launcher can say what's playable before anything is downloaded.
-                .task(id: "\(steam.library.count)-\(steam.isLoggedOn)-\(curation.added.count)") {
-                    guard steam.isLoggedOn else { return }
-                    engineScans.scan(steam.library.filter { curation.isVisualNovel($0) && !games.isOnDevice($0.appID) }.map(\.appID))
+                .task(id: visualNovelIDs) {
+                    engineScans.scan(visualNovelIDs.filter { !games.isOnDevice($0) })
                 }
                 // Collections: suggested again whenever the games they're drawn from change, and
                 // looked up on VNDB (cached) for the Visual Novels tab's games.
                 .task(id: collectionInputs) {
-                    collections.update(library: steam.library) { game in
+                    collections.update(library: sources.library) { game in
                         curation.isVisualNovel(game) || games.isOnDevice(game.appID)
                     }
                 }
-                .task(id: visualNovelIDs) { await collections.refreshVNDB(appIDs: visualNovelIDs) }
+                .task(id: vndbIDs) { await collections.refreshVNDB(ids: vndbIDs) }
             #if DEBUG || SHIORI_AUTOMATION
-                .task(id: "\(steam.library.count)-\(steam.isLoggedOn)") { DebugAutomation.run(steam: steam, games: games, patches: patchInstaller) }
-            #endif
-            #if os(tvOS)
-                // tvOS may have cleared downloaded games while Shiori wasn't running.
-                .task(id: steam.isLoggedOn) { if steam.isLoggedOn { games.restoreClearedGames() } }
+                .task(id: visualNovelIDs) { DebugAutomation.run(sources: sources, games: games, patches: patchInstaller) }
             #endif
         }
         .onChange(of: scenePhase) { old, phase in
             switch phase {
             case .background:
                 shiori_renpy_did_enter_background()
-                // A game running in any engine: its autosave, iCloud, then Steam Cloud, in one
-                // background task (Steam's sync on exit, without ending the game).
                 games.saveRunningGameForBackground()
                 games.didEnterBackground()
-                steam.didEnterBackground()
             case .inactive where old == .active:
                 shiori_renpy_will_resign_active()
             case .active:
                 // Settings other devices changed through iCloud Keychain.
                 curation.reload()
                 collections.reload()
-                steam.artwork.reload()
                 PlayHistory.shared.reload()
                 SyncedPreferences.reload()
-                if old == .background { Task { await steam.adoptSyncedSession() } }
                 if old == .background { shiori_renpy_will_enter_foreground() }
-                #if os(tvOS)
-                if old == .background, steam.isLoggedOn, shiori_renpy_is_running() == 0 { games.restoreClearedGames() }
-                #endif
                 shiori_renpy_did_become_active()
                 games.willEnterForeground()
-                steam.willEnterForeground()
             default: break
             }
         }
@@ -138,7 +119,7 @@ struct ShioriApp: App {
 }
 
 extension ShioriApp {
-    /// `-ShioriScreenshotLibrary` (debug): nothing syncs with iCloud or Steam.
+    /// `-ShioriScreenshotLibrary` (debug): nothing syncs with iCloud.
     private static var screenshotLibrary: Bool {
         #if DEBUG
         ScreenshotLibrary.isOn
@@ -147,15 +128,21 @@ extension ShioriApp {
         #endif
     }
 
-    /// What Collections' suggestions are drawn from: the library as Steam describes it, the
+    /// What Collections' suggestions are drawn from: the library metadata, the
     /// Visual Novels tab's choices and which games are downloaded.
     private var collectionInputs: CollectionInputs {
-        CollectionInputs(library: steam.library, added: curation.added, hidden: curation.hidden,
+        CollectionInputs(library: sources.library, added: curation.added, hidden: curation.hidden,
                          downloaded: games.onDeviceAppIDs)
     }
 
+    private var vndbIDs: [UInt32: String] {
+        Dictionary(uniqueKeysWithValues: sources.library.compactMap { game in
+            game.vndbID.map { (game.id, $0) }
+        })
+    }
+
     private var visualNovelIDs: [UInt32] {
-        steam.library.filter { curation.isVisualNovel($0) }.map(\.appID)
+        sources.library.filter { curation.isVisualNovel($0) }.map(\.appID)
     }
 }
 
@@ -163,7 +150,7 @@ struct RootView: View {
     #if os(iOS)
     private var reportQuestion: PlayerReports.Question? { PlayerReports.shared.question }
     #endif
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(ControllerInput.self) private var controllers
     @Environment(GameLibrary.self) private var games
 
@@ -201,7 +188,7 @@ struct RootView: View {
             } message: {
                 Text(games.launchFailure ?? "")
             }
-            .alert(missingFilesTitle, isPresented: Binding(get: { steam.isLoggedOn && !games.missingFiles.isEmpty }, set: { if !$0 { games.missingFiles = [:] } })) {
+            .alert(missingFilesTitle, isPresented: Binding(get: { !games.missingFiles.isEmpty }, set: { if !$0 { games.missingFiles = [:] } })) {
                 Button("Download") { games.downloadMissingFiles() }
                 Button("Not Now", role: .cancel) {}
             } message: {
@@ -251,7 +238,7 @@ struct RootView: View {
             #endif
             .overlay {
                 if let appID = games.endingSession {
-                    SessionEndingView(game: steam.library.first { $0.appID == appID })
+                    SessionEndingView(game: sources.library.first { $0.appID == appID })
                 }
             }
             // The controller launcher stays alive under a game; it must hear none of its presses.
@@ -264,48 +251,17 @@ struct RootView: View {
             || games.catSystemSession != nil || games.kirikiriSession != nil
     }
 
-    /// `-ShioriPreviewLibrary` (debug): the library from its on-disk cache without signing in,
-    /// to look at the screens in a simulator with no Steam account.
-    private static var previewLibrary: Bool {
-        #if DEBUG
-        UserDefaults.standard.bool(forKey: "ShioriPreviewLibrary")
-        #else
-        false
-        #endif
-    }
-
-    /// `-ShioriSignInPreview` with the screenshot library: the sign-in screen over its
-    /// signed-in look, so every shot comes from the one offline mode.
-    private static var screenshotSignIn: Bool {
-        #if DEBUG
-        ScreenshotLibrary.isOn && SignInPreview.step != nil
-        #else
-        false
-        #endif
-    }
-
     @ViewBuilder private var content: some View {
-        if (steam.isLoggedOn || steam.hasStoredSession || Self.previewLibrary) && !Self.screenshotSignIn {
-            #if os(tvOS)
-            // Apple TV has its own library (design A, Phase 15), the same for remote and pad.
-            TVHomeView()
-            #else
-            // With a controller in hand the library becomes a console-style launcher.
-            if controllers.isActive {
-                LauncherView()
-            } else {
-                ShowcaseShell()
-                    .modifier(DebugCanvas())
-            }
-            #endif
+        #if os(tvOS)
+        TVHomeView()
+        #else
+        if controllers.isActive && !sources.library.isEmpty {
+            LauncherView()
         } else {
-            #if os(tvOS)
-            SignInView()
-            #else
-            SignInScreen()
+            ShowcaseShell()
                 .modifier(DebugCanvas())
-            #endif
         }
+        #endif
     }
 }
 
@@ -350,10 +306,10 @@ struct SessionEndingView: View {
 enum DebugAutomation {
     private static var done: Set<String> = []
 
-    static func run(steam: SteamModel, games: GameLibrary, patches: PatchInstaller) {
+    static func run(sources: SourceLibrary, games: GameLibrary, patches: PatchInstaller) {
         let defaults = UserDefaults.standard
-        if let appID = UInt32(exactly: defaults.integer(forKey: "ShioriAutoDownload")), appID != 0, steam.isLoggedOn,
-           !done.contains("download"), let app = steam.library.first(where: { $0.appID == appID })
+        if let appID = UInt32(exactly: defaults.integer(forKey: "ShioriAutoDownload")), appID != 0,
+           !done.contains("download"), let app = sources.library.first(where: { $0.appID == appID })
         {
             done.insert("download")
             games.download(app)
@@ -366,7 +322,7 @@ enum DebugAutomation {
         if let list = defaults.string(forKey: "ShioriFakeDownload"), !done.contains("fake") {
             done.insert("fake")
             for appID in list.split(separator: ",").compactMap({ UInt32($0) }) {
-                if let game = steam.library.first(where: { $0.appID == appID }) { games.startFakeDownload(appID: appID, name: game.name) }
+                if let game = sources.library.first(where: { $0.appID == appID }) { games.startFakeDownload(appID: appID, name: game.name) }
             }
         }
         if let appID = UInt32(exactly: defaults.integer(forKey: "ShioriFakePatch")), appID != 0, !done.contains("fakePatch") {
@@ -381,7 +337,7 @@ enum DebugAutomation {
             games.play(appID: appID)
         }
         // `-ShioriKiriKiriGame <folder in Documents>` opens a KiriKiri game folder (one holding
-        // base/) without Steam: for running the engine on a Mac (Designed for iPad).
+        // base/) directly: for running the engine on a Mac (Designed for iPad).
         // Not on Apple TV, which has no KiriKiri game view (the session would open nothing).
         #if !os(tvOS)
         // Several, comma-separated, play one after another (each left by the player, the game or
@@ -395,7 +351,7 @@ enum DebugAutomation {
         // `-ShioriImportPatch <file in tmp/> -ShioriPatchGame <appid>` imports a patch.
         if let name = defaults.string(forKey: "ShioriImportPatch"), !done.contains("import"),
            let appID = UInt32(exactly: defaults.integer(forKey: "ShioriPatchGame")), appID != 0,
-           let gameName = steam.library.first(where: { $0.appID == appID })?.name
+           let gameName = sources.library.first(where: { $0.appID == appID })?.name
         {
             done.insert("import")
             // Documents first (where the Files app puts things), else tmp/.
@@ -416,70 +372,6 @@ enum DebugAutomation {
                     NSLog("Shiori: imported %d patch files from %@", count, name)
                 } catch {
                     NSLog("Shiori: patch import failed: %@", String(describing: error))
-                }
-            }
-        }
-        // `-ShioriSteamCloudPull <appid>` pulls that game's Steam Cloud saves once signed in.
-        if let appID = UInt32(exactly: defaults.integer(forKey: "ShioriSteamCloudPull")), appID != 0,
-           steam.isLoggedOn, !done.contains("cloud")
-        {
-            done.insert("cloud")
-            Task { await games.pullSteamCloud(appID: appID) }
-        }
-        // `-ShioriPreviewFiles <appid>` writes the game's depot file list (from manifests only,
-        // nothing downloaded) to tmp/preview-<appid>.txt.
-        if let appID = UInt32(exactly: defaults.integer(forKey: "ShioriPreviewFiles")), appID != 0,
-           steam.isLoggedOn, !done.contains("preview")
-        {
-            done.insert("preview")
-            Task {
-                do {
-                    // `-ShioriPreviewBranch <name>` reads a beta branch instead of the default.
-                    let preview = try await steam.session.preview(appID: appID, branch: defaults.string(forKey: "ShioriPreviewBranch") ?? "public")
-                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("preview-\(appID).txt")
-                    try preview.paths.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
-                    NSLog("Shiori preview: %d paths for %u at %@", preview.paths.count, appID, url.path)
-                    // `-ShioriPreviewFetch <path>` also fetches one small file (≤ 40 MB).
-                    if let path = defaults.string(forKey: "ShioriPreviewFetch"),
-                       let data = try await preview.contents(of: path, maxSize: 40 << 20)
-                    {
-                        let file = FileManager.default.temporaryDirectory.appendingPathComponent("preview-\(appID)-" + (path as NSString).lastPathComponent)
-                        try data.write(to: file)
-                        NSLog("Shiori preview: fetched %@ (%d bytes)", path, data.count)
-                    }
-                } catch {
-                    NSLog("Shiori preview failed: %@", String(describing: error))
-                }
-            }
-        }
-        // `-ShioriSteamCloudList <appid>,<appid>…` logs those games' Steam Cloud file names (read only).
-        if let list = defaults.string(forKey: "ShioriSteamCloudList"), steam.isLoggedOn, !done.contains("cloudlist") {
-            done.insert("cloudlist")
-            Task {
-                for appID in list.split(separator: ",").compactMap({ UInt32($0) }) {
-                    do {
-                        let (_, files) = try await steam.session.cloudFiles(appID: appID)
-                        let names = files.filter { !$0.isDeleted }.map { "\($0.path) (\($0.size))" }
-                        NSLog("Shiori cloud list %u: %d files: %@", appID, names.count, names.joined(separator: " | "))
-                    } catch {
-                        NSLog("Shiori cloud list %u failed: %@", appID, String(describing: error))
-                    }
-                }
-            }
-        }
-        // `-ShioriSteamCloudDryRun <appid>` logs what an upload would send, without writing.
-        if let appID = UInt32(exactly: defaults.integer(forKey: "ShioriSteamCloudDryRun")), appID != 0,
-           steam.isLoggedOn, !done.contains("dryrun"), let game = steam.library.first(where: { $0.appID == appID })
-        {
-            done.insert("dryrun")
-            let saves = games.folder(appID: appID, name: game.name).appendingPathComponent("saves")
-            Task {
-                do {
-                    let result = try await SteamCloudSync.push(session: steam.session, appID: appID, saves: saves, dryRun: true)
-                    NSLog("Shiori dry run: would upload %@; would back up remote copies of %@",
-                          result.uploaded.joined(separator: ", "), result.failed.joined(separator: ", "))
-                } catch {
-                    NSLog("Shiori dry run failed: %@", String(describing: error))
                 }
             }
         }

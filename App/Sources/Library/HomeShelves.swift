@@ -63,7 +63,7 @@ struct HomeShelves {
         playsInShiori = visualNovels.filter { game in
             guard !games.isOnDevice(game.appID),
                   let scan = engineScans.result(for: game.appID), scan.error == nil else { return false }
-            return Playability(scan.engine, appID: game.appID) == .playable || scan.playableBranch != nil
+            return Playability(scan.engine, appID: game.appID) == .playable
         }
     }
 }

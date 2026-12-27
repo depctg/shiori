@@ -12,7 +12,7 @@ import SwiftUI
 struct CollectionEditor: View {
     let collectionID: String
     @Environment(LibraryCollections.self) private var collections
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @State private var name = ""
     @State private var pickingGames = false
     @State private var makingSubgroup = false
@@ -31,7 +31,7 @@ struct CollectionEditor: View {
     }
 
     private func form(_ collection: LibraryCollection) -> some View {
-        let byID = Dictionary(steam.library.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(sources.library.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
         let isSubgroup = collection.parentID != nil
         return Form {
             Section {
@@ -43,7 +43,7 @@ struct CollectionEditor: View {
                 Text("Name")
             } footer: {
                 if collection.isSuggested {
-                    Text("Suggested from Steam and VNDB.")
+                    Text("Suggested from game metadata and VNDB.")
                 }
             }
 

@@ -3,7 +3,6 @@
 // https://mozilla.org/MPL/2.0/.
 
 #if os(iOS)
-import SteamKit
 import SwiftUI
 
 /// The download under way, large over the game's banner: its logo, how far it has got,

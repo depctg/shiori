@@ -5,16 +5,13 @@
 #if os(iOS)
 import SwiftUI
 
-/// Which build of the game this is and what runs it: the Steam version (beta) to download,
-/// the engine and its version, how it plays here, and Ren'Py's Phone Layout.
+/// The source, metadata and detected engine.
 struct VersionSection: View {
     let game: LibraryGame
     let model: GamePageModel
     @Environment(GameLibrary.self) private var games
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(EngineScanStore.self) private var engineScans
-    @Environment(CompatibilityStore.self) private var compatibility
-    @State private var branch = "public"
     @State private var phoneLayout = false
     /// Whether Shiori's KiriKiri engine can open this game (its archives' encryption).
     @State private var kirikiriOpens = true
@@ -24,12 +21,12 @@ struct VersionSection: View {
         games.record(for: appID)
     }
 
-    /// The engine: the downloaded game's, else what Steam's manifests say.
+    /// The engine: the downloaded game's, else the source scan.
     private var engine: EngineMatch? { record?.engine ?? engineScans.result(for: appID)?.engine }
     /// "Python 3" for Ren'Py games (which runtime they get).
     private var python: String? { record?.engine?.details["python"].map { "Python \($0)" } }
 
-    /// Before download: the Windows depots' size from the scan, else from PICS.
+    /// Before download: the uncompressed size from the scan.
     private var downloadSize: UInt64? {
         if let size = engineScans.result(for: appID)?.installSize, size > 0 { return size }
         return game.estimatedSize
@@ -37,19 +34,17 @@ struct VersionSection: View {
     private var engineKnown: Bool { record != nil || engineScans.result(for: appID).map { $0.error == nil } == true }
 
     var body: some View {
-        GamePageSection(title: "Version & Engine") {
-            if let branches = game.branches, branches.count > 1 {
-                GamePageRow {
-                    LabeledContent("Version") {
-                        Picker("Version", selection: $branch) {
-                            ForEach(branches, id: \.name) { branch in
-                                Text(GameText.branch(branch.name, of: game)).tag(branch.name)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                    }
-                }
+        GamePageSection(title: "Source & Engine") {
+            if let source = sources.source(appID) {
+                GamePageValueRow(title: "Source", value: source.location.label)
+            }
+            if let developer = game.developer { GamePageValueRow(title: "Developer", value: developer) }
+            if let publisher = game.publisher { GamePageValueRow(title: "Publisher", value: publisher) }
+            if let date = game.releaseDate {
+                GamePageValueRow(title: "Released", value: date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt)))
+            }
+            GamePageRow {
+                Button("Find Metadata…", systemImage: "text.magnifyingglass") { model.choosingMetadata = true }
             }
             if engineKnown {
                 let playability = Playability(engine, appID: appID)
@@ -85,27 +80,19 @@ struct VersionSection: View {
             if record == nil {
                 GamePageRow {
                     Button("Check Engine Again", systemImage: "magnifyingglass", action: checkEngine)
-                        .disabled(!steam.isLoggedOn || engineScans.scanning == appID)
+                        .disabled(engineScans.scanning == appID)
                 }
             }
-            GamePageValueRow(title: "Store", value: "Steam")
         }
         .onAppear(perform: load)
         .task(id: record?.name) {
             guard record?.engine?.engine == "kirikiri", let name = record?.name else { return }
             kirikiriOpens = ShioriKrkrRuntime.canOpen(gameFolder: games.folder(appID: appID, name: name), appID: appID)
         }
-        .onChange(of: games.branch(for: appID)) { _, current in branch = current }
-        .onChange(of: branch) { _, picked in model.chooseBranch(picked, game: game, games: games) }
-        .onChange(of: model.pendingBranch) { _, pending in
-            // Asked and cancelled: the picker goes back to the version in use.
-            if pending == nil { branch = games.branch(for: appID) }
-        }
         .onChange(of: phoneLayout) { _, on in if on != model.phoneLayout { model.setPhoneLayout(on) } }
     }
 
     private func load() {
-        branch = games.branch(for: appID)
         phoneLayout = model.phoneLayout
     }
 

@@ -4,6 +4,7 @@
 
 import Compression
 import Foundation
+import zlib
 
 /// Unpacks a .zip into a folder. Handles stored and deflated entries (what every common
 /// zip tool writes), including ZIP64 sizes, streaming each entry so large archives
@@ -22,7 +23,7 @@ enum ZipExtractor {
             case .corrupt: "The zip archive is damaged."
             case .encrypted: "Password-protected zip archives aren't supported."
             case let .unsupportedMethod(method): "The zip uses a compression method Shiori can't read (\(method))."
-            case let .unsafePath(path): "The zip contains an invalid path: \(path)."
+            case let .unsafePath(path): "Invalid source path \(path)."
             }
         }
     }
@@ -31,6 +32,7 @@ enum ZipExtractor {
         var path: String
         var method: UInt16
         var flags: UInt16
+        var crc: UInt32
         var compressedSize: UInt64
         var uncompressedSize: UInt64
         var localHeaderOffset: UInt64
@@ -72,15 +74,15 @@ enum ZipExtractor {
         return written
     }
 
-    private static func safeURL(_ path: String, under root: URL) throws -> URL {
-        let parts = path.split(separator: "/").map(String.init)
-        guard !path.hasPrefix("/"), !parts.contains(".."), !parts.isEmpty else { throw Error.unsafePath(path) }
+    static func safeURL(_ path: String, under root: URL) throws -> URL {
+        let parts = path.split(separator: "/").filter { $0 != "." }.map(String.init)
+        guard !path.hasPrefix("/"), !parts.contains(".."), !path.utf8.contains(0), !parts.isEmpty else { throw Error.unsafePath(path) }
         return parts.reduce(root) { $0.appendingPathComponent($1) }
     }
 
     // MARK: - Reading
 
-    private static func centralDirectory(_ data: Data) throws -> [Entry] {
+    static func centralDirectory(_ data: Data) throws -> [Entry] {
         guard let eocd = findSignature(0x0605_4B50, in: data, minimumSize: 22) else { throw Error.notZip }
         var count = UInt64(try data.le16(eocd + 10))
         var directoryOffset = UInt64(try data.le32(eocd + 16))
@@ -90,7 +92,7 @@ enum ZipExtractor {
            try data.le32(eocd - 20) == 0x0706_4B50
         {
             let record = try int(data.le64(eocd - 20 + 8))
-            guard try data.le32(record) == 0x0606_4B50 else { throw Error.corrupt }
+            guard record <= data.count - 56, try data.le32(record) == 0x0606_4B50 else { throw Error.corrupt }
             count = try data.le64(record + 32)
             directoryOffset = try data.le64(record + 48)
         }
@@ -128,7 +130,7 @@ enum ZipExtractor {
 
             // Sizes and offsets past the end of the archive can only be damage.
             guard compressed <= UInt64(data.count), localOffset < UInt64(data.count) else { throw Error.corrupt }
-            entries.append(Entry(path: name.replacingOccurrences(of: "\\", with: "/"), method: method, flags: flags,
+            entries.append(Entry(path: name.replacingOccurrences(of: "\\", with: "/"), method: method, flags: flags, crc: try data.le32(offset + 16),
                                  compressedSize: compressed, uncompressedSize: uncompressed, localHeaderOffset: localOffset))
             offset = extraEnd + commentLength
         }
@@ -137,14 +139,40 @@ enum ZipExtractor {
 
     /// Writes one entry, reporting the bytes written so far every few megabytes.
     private static func write(_ entry: Entry, from data: Data, to url: URL, progress: (UInt64) -> Void) throws {
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+
+        var written: UInt64 = 0
+        try read(entry, from: data) { chunk in
+            try handle.write(contentsOf: chunk)
+            written += UInt64(chunk.count)
+            progress(written)
+        }
+    }
+
+    /// The engine scan needs only a few markers and the start of Unity's data file.
+    static func read(_ entry: Entry, from data: Data, limit: Int? = nil, consume: (Data) throws -> Void) throws {
+        guard entry.flags & 1 == 0 else { throw Error.encrypted }
         let local = try int(entry.localHeaderOffset)
         guard try data.le32(local) == 0x0403_4B50 else { throw Error.corrupt }
         let start = local + 30 + Int(try data.le16(local + 26)) + Int(try data.le16(local + 28))
         let payload = try data.slice(start, try int(entry.compressedSize))
 
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: url)
-        defer { try? handle.close() }
+        var total: UInt64 = 0
+        var checksum: uLong = 0
+        func emit(_ bytes: Data) throws -> Bool {
+            try Task.checkCancellation()
+            total += UInt64(bytes.count)
+            guard total <= entry.uncompressedSize else { throw Error.corrupt }
+            if let limit, total > UInt64(limit) {
+                try consume(bytes.prefix(bytes.count - Int(total - UInt64(limit))))
+                return false
+            }
+            checksum = bytes.withUnsafeBytes { crc32(checksum, $0.bindMemory(to: UInt8.self).baseAddress, uInt(bytes.count)) }
+            try consume(bytes)
+            return true
+        }
 
         switch entry.method {
         case 0:
@@ -152,19 +180,20 @@ enum ZipExtractor {
             var offset = 0
             while offset < payload.count {
                 let end = min(offset + step, payload.count)
-                try handle.write(contentsOf: payload[(payload.startIndex + offset) ..< (payload.startIndex + end)])
+                guard try emit(payload[(payload.startIndex + offset) ..< (payload.startIndex + end)]) else { return }
                 offset = end
-                progress(UInt64(offset))
             }
         case 8:
-            try inflate(payload, into: handle, progress: progress)
+            try inflate(payload, emit: emit)
         default:
             throw Error.unsupportedMethod(entry.method)
         }
+        if let limit, total > UInt64(limit) { return }
+        guard total == entry.uncompressedSize, checksum == entry.crc else { throw Error.corrupt }
     }
 
     /// Streams raw DEFLATE (Compression's ZLIB) into the file, 1 MiB at a time.
-    private static func inflate(_ input: Data, into handle: FileHandle, progress: (UInt64) -> Void) throws {
+    private static func inflate(_ input: Data, emit: (Data) throws -> Bool) throws {
         guard !input.isEmpty else { return }
         let bufferSize = 1 << 20
         let destination = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
@@ -176,7 +205,6 @@ enum ZipExtractor {
         }
         defer { compression_stream_destroy(streamPointer) }
 
-        var total: UInt64 = 0
         try input.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
             streamPointer.pointee.src_ptr = source.bindMemory(to: UInt8.self).baseAddress!
             streamPointer.pointee.src_size = source.count
@@ -186,9 +214,7 @@ enum ZipExtractor {
                 let status = compression_stream_process(streamPointer, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
                 let produced = bufferSize - streamPointer.pointee.dst_size
                 if produced > 0 {
-                    try handle.write(contentsOf: Data(bytes: destination, count: produced))
-                    total += UInt64(produced)
-                    progress(total)
+                    guard try emit(Data(bytes: destination, count: produced)) else { return }
                 }
                 switch status {
                 case COMPRESSION_STATUS_END: return

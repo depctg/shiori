@@ -2,14 +2,13 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
-import SteamKit
 import SwiftUI
 
 /// The library as a console launcher, for when a game controller is in hand: the focused
 /// game's art fills the screen, a shelf of capsules runs along the bottom, and every
 /// action is a button press.
 struct LauncherView: View {
-    @Environment(SteamModel.self) private var steam
+    @Environment(SourceLibrary.self) private var sources
     @Environment(GameLibrary.self) private var games
     @Environment(ControllerInput.self) private var pad
     @Environment(LibraryCuration.self) private var curation
@@ -19,7 +18,7 @@ struct LauncherView: View {
     @State private var detail: LibraryGame?
 
     private var shelf: [LibraryGame] {
-        steam.library.filter { game in
+        sources.library.filter { game in
             switch filter {
             case .visualNovels: curation.isVisualNovel(game)
             case .installed: games.isOnDevice(game.appID)
@@ -281,7 +280,7 @@ struct LauncherView: View {
         case .installed where games.playBlocker(appID: focused.appID) == nil:
             games.play(appID: focused.appID)
         case .notInstalled:
-            if steam.isLoggedOn { games.download(focused) }
+            games.download(focused)
         default:
             detail = focused
         }
@@ -290,9 +289,9 @@ struct LauncherView: View {
     private func toggleDownload() {
         guard let focused else { return }
         switch games.status(for: focused.appID) {
-        case .notInstalled: if steam.isLoggedOn { games.download(focused) }
+        case .notInstalled: games.download(focused)
         case .queued, .preparing, .downloading: games.pause(appID: focused.appID)
-        case .paused, .failed: if steam.isLoggedOn { games.resume(appID: focused.appID, name: focused.name) }
+        case .paused, .failed: games.resume(appID: focused.appID, name: focused.name)
         default: return
         }
         pad.tick(strong: true)
@@ -315,6 +314,9 @@ struct LauncherView: View {
         if let label = secondaryLabel {
             items.append(.init(label, label == "Pause" ? "pause.fill" : "arrow.down.circle") { toggleDownload() })
         }
+        if status == .notInstalled {
+            items.append(.init("Move to This Device", "internaldrive") { games.download(game, move: true) })
+        }
         items.append(.init("Details", "info.circle") { detail = game })
         if status != .notInstalled {
             items.append(.init("Delete…", "trash", destructive: true) {
@@ -328,23 +330,13 @@ struct LauncherView: View {
     }
 
     private func settingsMenu() -> LauncherMenu {
-        LauncherMenu(title: "Settings", subtitle: steam.accountName.map { "Signed in as \($0)" }, items: [
-            .init(SteamCloudSync.uploadsEnabled ? "Steam Cloud uploads: On" : "Steam Cloud uploads: Off", "cloud") {
-                SteamCloudSync.uploadsEnabled.toggle()
-            },
+        LauncherMenu(title: "Settings", subtitle: nil, items: [
             .init("Sync All Saves", "arrow.triangle.2.circlepath") {
                 Task {
-                    for game in steam.library where games.isOnDevice(game.appID) {
+                    for game in sources.library where games.isOnDevice(game.appID) {
                         await games.syncAllSaveLocations(appID: game.appID)
                     }
                 }
-            },
-            .init("Refresh Library", "arrow.clockwise") { Task { await steam.loadLibrary() } },
-            .init("Sign Out…", "rectangle.portrait.and.arrow.right", destructive: true) {
-                menu = LauncherMenu(title: "Sign out of Steam?", subtitle: "Downloaded games stay on this device.", items: [
-                    .init("Sign Out", "rectangle.portrait.and.arrow.right", destructive: true) { Task { await steam.signOut() } },
-                    .init("Cancel", "xmark") {},
-                ])
             },
         ])
     }

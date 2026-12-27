@@ -17,8 +17,6 @@ packages:
   Kingfisher:
     url: https://github.com/onevcat/Kingfisher.git
     exactVersion: 8.12.0
-  SteamKit:
-    path: Packages/SteamKit
   ArtemisKit:
     url: https://github.com/OWCramer/ArtemisKit.git
     from: "0.1.0"
@@ -89,8 +87,6 @@ targets:
         # throttled) while the app is full screen: opt in, and say it's a game.
         GCSupportsGameMode: true
         LSApplicationCategoryType: public.app-category.adventure-games
-        # Export compliance (the user, 2026-10-10): encryption only for HTTPS, Steam sign-in and
-        # decrypting owned game content, all exempt; App Store Connect stops asking per upload.
         ITSAppUsesNonExemptEncryption: false
         # SDL (in the Ren'Py runtimes) links CoreBluetooth for controllers, so App Store Connect
         # asks for a purpose string (ITMS-90683) even though Shiori never asks for Bluetooth.
@@ -108,8 +104,6 @@ targets:
         # Share Compatibility Data: reports are signed so only real installs can send them.
         com.apple.developer.devicecheck.appattest-environment: production
     dependencies:
-      - package: SteamKit
-        product: SteamKit
       - package: ArtemisKit
         product: ArtemisKit
       - package: Kingfisher
@@ -220,15 +214,10 @@ targets:
         # asks for a purpose string (ITMS-90683) even though Shiori never asks for Bluetooth.
         NSBluetoothAlwaysUsageDescription: Shiori uses Bluetooth only to talk to game controllers you connect, so you can play with them.
     entitlements:
-      # No iCloud Documents: tvOS doesn't offer them (2026-10-12: with an account in Xcode the
-      # tvOS profile still grants only the container id, no ubiquity container or
-      # CloudDocuments). Apple TV saves sync only through Steam Cloud (Ren'Py); Artemis and Luca
-      # saves stay on the box until saves move to CloudKit there.
+      # tvOS does not provide iCloud Documents.
       path: App/TV/ShioriTV.entitlements
       properties: {}
     dependencies:
-      - package: SteamKit
-        product: SteamKit
       - package: ArtemisKit
         product: ArtemisKit
       - package: Kingfisher
