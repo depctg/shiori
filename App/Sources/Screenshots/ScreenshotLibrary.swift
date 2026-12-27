@@ -196,7 +196,7 @@ enum ScreenshotLibrary {
             }
         }
         write(library, to: support.appendingPathComponent("library.json"))
-        write(scans, to: support.appendingPathComponent("engine-scan-9.json"))
+        write(scans, to: support.appendingPathComponent(EngineScanStore.cacheName))
         if let data = try? JSONSerialization.data(withJSONObject: launches) { setKeychainData(data, account: "playHistory") }
         writeCompatibility()
         writePatchList()

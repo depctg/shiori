@@ -102,7 +102,8 @@ final class EngineScanStore {
     private let sources: SourceLibrary
 
     /// Bumped when detection changes, so older results are scanned again.
-    private static var url: URL { URL.shioriSupport.appendingPathComponent("engine-scan-9.json") }
+    static let cacheName = "engine-scan-10.json"
+    private static var url: URL { URL.shioriSupport.appendingPathComponent(cacheName) }
 
     init(sources: SourceLibrary) {
         self.sources = sources

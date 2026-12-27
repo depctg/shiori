@@ -27,8 +27,7 @@ protocol VNEngine {
 enum EngineDetection {
     static let engines: [any VNEngine.Type] = [RenPyEngine.self]
 
-    /// Engines Shiori can't run yet, recognised by their files so the library can say
-    /// "not playable yet: Artemis" instead of nothing. First match wins.
+    /// Shared by the Files preview and installed games. First match wins.
     struct Signature: Sendable {
         var id: String
         var name: String
@@ -37,8 +36,14 @@ enum EngineDetection {
     }
 
     static let signatures: [Signature] = [
-        Signature(id: "artemis", name: "Artemis") { names, _ in names.contains { $0.hasSuffix(".pfs") || $0.contains(".pfs.") } },
-        Signature(id: "kirikiri", name: "Kirikiri") { names, _ in names.contains { $0.hasSuffix(".xp3") } },
+        Signature(id: "artemis", name: "Artemis") { names, root in
+            names.contains { $0.hasSuffix(".pfs") || $0.contains(".pfs.") }
+                || (names.contains("system") && startupFolder(in: root, folder: "system", file: "first.iet") != nil)
+        },
+        Signature(id: "kirikiri", name: "Kirikiri") { names, root in
+            names.contains { $0.hasSuffix(".xp3") } || names.contains("startup.tjs")
+                || (names.contains("data") && kirikiriDataFolder(in: root) != nil)
+        },
         // Steam's multilingual builds (planetarian HD, Summer Pockets) ship SceneEN.pck and
         // GameexeEN.dat, not Scene.pck: match before Godot, which also uses .pck.
         Signature(id: "siglus", name: "SiglusEngine") { names, _ in
@@ -70,6 +75,23 @@ enum EngineDetection {
         Signature(id: "unity", name: "Unity") { _, root in UnityLayout.find(in: root) != nil },
         Signature(id: "godot", name: "Godot") { names, _ in names.contains { $0.hasSuffix(".pck") } },
     ]
+
+    /// Unpacked Windows projects may use different capitalization on a case-sensitive volume.
+    private static func startupFolder(in root: URL, folder: String, file: String) -> URL? {
+        let fm = FileManager.default
+        func child(_ name: String, in parent: URL) -> URL? {
+            let entries = try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)
+            return entries?.first { $0.lastPathComponent.lowercased() == name }
+        }
+        guard let directory = child(folder, in: root), let startup = child(file, in: directory),
+              (try? startup.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return nil }
+        return directory
+    }
+
+    /// KiriKiri opens the folder containing startup.tjs when there's no startup archive.
+    static func kirikiriDataFolder(in root: URL) -> URL? {
+        startupFolder(in: root, folder: "data", file: "startup.tjs")
+    }
 
     static func detect(gameRoot: URL) -> EngineMatch? {
         for engine in engines {

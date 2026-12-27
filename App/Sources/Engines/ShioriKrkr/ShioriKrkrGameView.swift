@@ -42,8 +42,14 @@ enum ShioriKrkrRuntime {
         let root = runner.appendingPathComponent("game", isDirectory: true)
         try? fileManager.removeItem(at: root)
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        // Some resource-only releases put the whole project under data/ beside
+        // documentation. Keep the install intact and mount that project for play.
+        let base = gameFolder.appendingPathComponent("base", isDirectory: true)
+        let names = try fileManager.contentsOfDirectory(atPath: base.path).map { $0.lowercased() }
+        let direct = names.contains("data.xp3") || names.contains("startup.tjs")
+        let project = direct ? base : EngineDetection.kirikiriDataFolder(in: base) ?? base
         let patch = gameFolder.appendingPathComponent("patch", isDirectory: true)
-        try LayeredGameRoot.overlay(base: gameFolder.appendingPathComponent("base", isDirectory: true),
+        try LayeredGameRoot.overlay(base: project,
                                     patch: fileManager.fileExists(atPath: patch.path) ? patch : nil,
                                     into: root, skipping: ["savedata", "default.ttf"])
         let saves = gameFolder.appendingPathComponent("saves", isDirectory: true)
