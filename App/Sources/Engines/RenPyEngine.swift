@@ -4,9 +4,8 @@
 
 import Foundation
 
-/// Ren'Py detection. A Ren'Py PC build has `renpy/` (the engine) and `game/` (scripts and
-/// archives) at its root. The version comes from the engine's own source where it ships,
-/// falling back to `game/script_version.txt`.
+/// PC builds include the engine in `renpy/`. Launcher projects can ship just the
+/// scripts and archives under `game/` and run with Shiori's bundled engine.
 enum RenPyEngine: VNEngine {
     static let id = "renpy"
     static let displayName = "Ren'Py"
@@ -16,17 +15,37 @@ enum RenPyEngine: VNEngine {
         var isDirectory: ObjCBool = false
         let renpy = gameRoot.appendingPathComponent("renpy")
         let game = gameRoot.appendingPathComponent("game")
-        guard fm.fileExists(atPath: renpy.path, isDirectory: &isDirectory), isDirectory.boolValue,
-              fm.fileExists(atPath: game.path, isDirectory: &isDirectory), isDirectory.boolValue
-        else { return nil }
+        guard fm.fileExists(atPath: game.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+        let includesEngine = fm.fileExists(atPath: renpy.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        guard includesEngine || containsGameFiles(in: game) else { return nil }
 
         let libPython = pythonGeneration(root: gameRoot)
         let (version, source) = readVersion(renpy: renpy, game: game, python: libPython)
         var details: [String: String] = [:]
         if let source { details["versionSource"] = source }
-        if let python = libPython ?? pythonGeneration(version: version) { details["python"] = python }
-        if let launcher = launcherScript(root: gameRoot) { details["launcher"] = launcher }
+        let python = libPython ?? pythonGeneration(version: version)
+        if includesEngine {
+            details["python"] = python
+            details["launcher"] = launcherScript(root: gameRoot)
+        } else {
+            // Project tools such as convert.py are not game launchers.
+            details["runtime"] = "bundled"
+            details["python"] = python ?? "3"
+        }
         return EngineMatch(engine: id, version: version, details: details)
+    }
+
+    static func isGameFile(_ name: String) -> Bool {
+        [".rpy", ".rpyc", ".rpym", ".rpymc", ".rpa", "_ren.py"].contains { name.hasSuffix($0) }
+    }
+
+    private static func containsGameFiles(in game: URL) -> Bool {
+        guard let files = FileManager.default.enumerator(at: game, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        else { return false }
+        for case let url as URL in files where !url.hasDirectoryPath && isGameFile(url.lastPathComponent) {
+            return true
+        }
+        return false
     }
 
     /// `version_tuple = (7, 3, 5, vc_version)` in `renpy/__init__.py` (Ren'Py 6–7), or
@@ -139,10 +158,14 @@ extension RenPyEngine {
 
     /// The runtime a game runs on, or nil.
     static func runtime(for match: EngineMatch) -> RenPyRuntime? {
+        if match.details["runtime"] == "bundled", match.version == nil {
+            return match.details["python"] == "2" ? .renpy7 : .renpy8Bundled
+        }
         guard let version = match.version, let major = version.split(separator: ".").first.flatMap({ Int($0) }) else { return nil }
         let python = match.details["python"] ?? (major >= 8 ? "3" : "2")
         switch (major, python) {
         case (8, "3"):
+            if match.details["runtime"] == "bundled" { return .renpy8Bundled }
             // 8.1 and newer on their own engine; 8.0 on 8.1.3's.
             let minor = version.split(separator: ".").dropFirst().first.flatMap { Int($0) } ?? 1
             return minor >= 1 ? .renpy8 : .renpy8Bundled
@@ -163,7 +186,7 @@ extension RenPyEngine {
     /// Why this game can't run on an embedded runtime, or nil if it can (spec: Ren'Py engine).
     static func incompatibility(_ match: EngineMatch) -> String? {
         guard let version = match.version, let major = version.split(separator: ".").first.flatMap({ Int($0) }) else {
-            return "Couldn't read this game's Ren'Py version."
+            return runtime(for: match) == nil ? "Couldn't read this game's Ren'Py version." : nil
         }
         if runtime(for: match) == nil {
             return "This game uses Ren'Py \(version), which Shiori can't run."

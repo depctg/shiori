@@ -78,6 +78,9 @@ struct GameFiles {
             if ["files", "renpy", "www", "js", "resources", "tyrano"].contains(name) || name.hasSuffix("_data") { break }
             let next = prefix + component + "/"
             guard items.keys.allSatisfy({ $0.hasPrefix(next) || next.hasPrefix($0 + "/") }) else { break }
+            // A Ren'Py project may contain only game/. Keep it under the project root.
+            if component == "game", !items.keys.contains(where: { $0.hasPrefix(next + "game/") }),
+               items.contains(where: { !$0.value.isDirectory && RenPyEngine.isGameFile($0.key) }) { break }
             prefix = next
         }
         if !prefix.isEmpty {

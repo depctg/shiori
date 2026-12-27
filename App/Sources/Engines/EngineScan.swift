@@ -102,7 +102,7 @@ final class EngineScanStore {
     private let sources: SourceLibrary
 
     /// Bumped when detection changes, so older results are scanned again.
-    private static var url: URL { URL.shioriSupport.appendingPathComponent("engine-scan-8.json") }
+    private static var url: URL { URL.shioriSupport.appendingPathComponent("engine-scan-9.json") }
 
     init(sources: SourceLibrary) {
         self.sources = sources
@@ -193,7 +193,13 @@ final class EngineScanStore {
 
         // Placeholders for everything two levels deep, plus a few deeper marker files.
         // Folders first (any path with children is a folder), then empty files.
-        let markers: Set<String> = ["www/js/rpg_core.js", "js/rmmz_core.js", "resources/app/tyrano"]
+        var markers: Set<String> = ["www/js/rpg_core.js", "js/rmmz_core.js", "resources/app/tyrano"]
+        // A project may keep every script in a subfolder. One placeholder suffices.
+        if let script = preview.items.first(where: { path, item in
+            !item.isDirectory && path.hasPrefix("game/") && RenPyEngine.isGameFile(path)
+        }) {
+            markers.insert(script.key.lowercased())
+        }
         // A Unity player one folder down (`WEE3 HD/WEE3_Data/…`) is looked at one level deeper.
         func unityNested(_ parts: [String]) -> Bool { parts.count >= 3 && parts[1].lowercased().hasSuffix("_data") }
         var folders = Set(preview.items.compactMap { $0.value.isDirectory && $0.key.split(separator: "/").count <= 2 ? $0.key : nil })
