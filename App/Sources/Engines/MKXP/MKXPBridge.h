@@ -13,6 +13,7 @@
     F(run_app) F(setGamePath) F(setUserDataDirectory) F(setLauncherIdentity) \
     F(setConfigOverlayJSON) F(setNetworkEnabled) F(setActiveRubyVersion) \
     F(setCheatsEnabled) F(setGameControllerCaptureEnabled) F(injectKeyEvent) F(requestTerminate) \
+    F(setTouchMouseEnabled) F(injectPointerEvent) \
     F(setInfoMessageCallback) F(signalInfoDismissed) F(setErrorMessageCallback) \
     F(signalErrorDismissed) F(setGameRectChangedCallback) F(getGameWindow) F(setDebugLogPath)
 

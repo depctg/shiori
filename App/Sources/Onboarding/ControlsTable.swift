@@ -244,8 +244,9 @@ enum ControlsTable {
     private static let mkxp = EngineControls(
         engine: RPGMaker.id,
         note: "Experimental support for RPG Maker XP, VX and VX Ace. Save before leaving. Reopen Shiori to return to the library.",
-        touch: mkxpButtons + [ControlRow("rectangle.portrait.and.arrow.right", "Leave", "Close the game")],
-        pointer: [ControlRow("cursorarrow.click", "Click or hold", "Use the on-screen controls")],
+        touch: [ControlRow("hand.tap", "Tap or drag", "Click or drag in games with mouse support")]
+            + mkxpButtons + [ControlRow("rectangle.portrait.and.arrow.right", "Leave", "Close the game")],
+        pointer: [ControlRow("cursorarrow.click", "Click or drag", "Use the controls or interact with mouse-enabled games")],
         keyboard: [
             ControlRow("arrowkeys", "Arrow keys", "Move or choose"),
             ControlRow("return", "Return", "Confirm or interact"),

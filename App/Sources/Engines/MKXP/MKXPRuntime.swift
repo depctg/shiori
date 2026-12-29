@@ -13,6 +13,7 @@ import SwiftUI
 enum MKXPRuntime {
     private static var api: ShioriMKXP?
     private static weak var window: UIWindow?
+    private static weak var surface: GameSurface?
     private static var pad = GamePadReader()
 
     static func run(folder: URL, match: EngineMatch, saves: URL) throws -> Int32 {
@@ -80,6 +81,7 @@ enum MKXPRuntime {
         engine.setActiveRubyVersion(index == 2 ? MKXP_RUBY_19 : MKXP_RUBY_18)
         engine.setConfigOverlayJSON(String(decoding: overlay, as: UTF8.self))
         engine.setGameControllerCaptureEnabled(false)
+        engine.setTouchMouseEnabled(true)
         configureCallbacks(engine)
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -113,11 +115,13 @@ enum MKXPRuntime {
     nonisolated private static func configureCallbacks(_ engine: ShioriMKXP) {
         engine.setInfoMessageCallback({ message, _ in MKXPRuntime.notify(message, error: false) }, nil)
         engine.setErrorMessageCallback({ message, _ in MKXPRuntime.notify(message, error: true) }, nil)
-        engine.setGameRectChangedCallback({ _, _, width, height, _ in
+        engine.setGameRectChangedCallback({ x, y, width, height, _ in
             DispatchQueue.main.async {
                 MKXPRuntime.attachWindow()
+                let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(width), height: CGFloat(height))
+                MKXPRuntime.surface?.viewport = rect
                 #if os(visionOS)
-                VisionGameScene.shared.update(CGSize(width: CGFloat(width), height: CGFloat(height)))
+                VisionGameScene.shared.update(rect.size)
                 #endif
             }
         }, nil)
@@ -131,6 +135,11 @@ enum MKXPRuntime {
         let game = Unmanaged<UIWindow>.fromOpaque(raw).takeUnretainedValue()
         guard window !== game else { return }
         window = game
+        guard let parent = game.rootViewController else { return }
+        let input = GameSurface(frame: parent.view.bounds)
+        input.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        parent.view.addSubview(input)
+        surface = input
         #if os(visionOS)
         if let scene = VisionGameScene.shared.scene, game.windowScene !== scene { game.windowScene = scene }
         let interaction = GCEventInteraction()
@@ -139,20 +148,62 @@ enum MKXPRuntime {
         game.makeKeyAndVisible()
         #else
         OrientationLock.set(.landscape, in: game.windowScene)
-        guard let parent = game.rootViewController else { return }
-        let host = UIHostingController(rootView: MKXPControls())
-        parent.addChild(host)
-        host.view.backgroundColor = .clear
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        parent.view.addSubview(host.view)
-        NSLayoutConstraint.activate([
-            host.view.leadingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.trailingAnchor),
-            host.view.bottomAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.bottomAnchor),
-            host.view.heightAnchor.constraint(equalToConstant: 144)
-        ])
-        host.didMove(toParent: parent)
+        // Leave the space between the control groups open for game touches.
+        func add(_ controls: some View, leading: Bool) {
+            let host = UIHostingController(rootView: controls)
+            parent.addChild(host)
+            host.sizingOptions = .intrinsicContentSize
+            host.view.backgroundColor = .clear
+            host.view.translatesAutoresizingMaskIntoConstraints = false
+            input.addSubview(host.view)
+            let guide = input.safeAreaLayoutGuide
+            NSLayoutConstraint.activate([
+                leading ? host.view.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 8)
+                        : host.view.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
+                host.view.centerYAnchor.constraint(equalTo: guide.bottomAnchor, constant: -72)
+            ])
+            host.didMove(toParent: parent)
+        }
+        add(MKXPControls.directions, leading: true)
+        add(MKXPControls.actions, leading: false)
         #endif
+    }
+
+    /// The engine expects top-left window points and applies its own render scale.
+    /// Keep one pointer for the whole drag. Never also send the touch to SDL.
+    private final class GameSurface: UIView {
+        var viewport = CGRect.zero
+        private weak var pointer: UITouch?
+
+        private func send(_ touch: UITouch, _ phase: MKXPPointerPhase) {
+            let point = touch.location(in: window)
+            api?.injectPointerEvent(Int32(point.x), Int32(point.y), phase)
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard pointer == nil, let touch = touches.first(where: {
+                $0.view === self && viewport.contains($0.location(in: window))
+            }) else { return }
+            pointer = touch
+            send(touch, MKXP_POINTER_DOWN)
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let pointer, touches.contains(pointer) else { return }
+            send(pointer, MKXP_POINTER_MOVE)
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let pointer, touches.contains(pointer) else { return }
+            send(pointer, MKXP_POINTER_UP)
+            self.pointer = nil
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let pointer, touches.contains(pointer) else { return }
+            send(pointer, MKXP_POINTER_CANCEL)
+            self.pointer = nil
+        }
     }
 
     nonisolated private static func notify(_ message: UnsafePointer<CChar>?, error: Bool) {
@@ -187,27 +238,32 @@ enum MKXPRuntime {
 struct MKXPControls: View {
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                key("chevron.left", 80)
-                VStack(spacing: 2) {
-                    key("chevron.up", 82)
-                    key("chevron.down", 81)
-                }
-                key("chevron.right", 79)
-            }
-            #if !os(visionOS)
-            Spacer()
-            #endif
-            VStack {
-                Button("Leave", systemImage: "rectangle.portrait.and.arrow.right") { MKXPRuntime.askToLeave() }
-                    .buttonStyle(.bordered)
-                HStack { key("x.circle", 225); key("b.circle", 41); key("a.circle.fill", 40) }
-            }
+            Self.directions
+            Self.actions
         }
         .padding(8)
     }
 
-    private func key(_ symbol: String, _ code: Int32) -> some View {
+    static var directions: some View {
+        HStack(spacing: 2) {
+            key("chevron.left", 80)
+            VStack(spacing: 2) {
+                key("chevron.up", 82)
+                key("chevron.down", 81)
+            }
+            key("chevron.right", 79)
+        }
+    }
+
+    static var actions: some View {
+        VStack {
+            Button("Leave", systemImage: "rectangle.portrait.and.arrow.right") { MKXPRuntime.askToLeave() }
+                .buttonStyle(.bordered)
+            HStack { key("x.circle", 225); key("b.circle", 41); key("a.circle.fill", 40) }
+        }
+    }
+
+    private static func key(_ symbol: String, _ code: Int32) -> some View {
         MKXPKey(symbol: symbol, code: code)
     }
 }
