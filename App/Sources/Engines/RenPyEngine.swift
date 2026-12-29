@@ -6,61 +6,48 @@ import Foundation
 
 /// PC builds include the engine in `renpy/`. Launcher projects can ship just the
 /// scripts and archives under `game/` and run with Shiori's bundled engine.
-enum RenPyEngine: VNEngine {
+enum RenPyEngine {
     static let id = "renpy"
     static let displayName = "Ren'Py"
 
-    static func detect(gameRoot: URL) -> EngineMatch? {
-        let fm = FileManager.default
-        var isDirectory: ObjCBool = false
-        let renpy = gameRoot.appendingPathComponent("renpy")
-        let game = gameRoot.appendingPathComponent("game")
-        guard fm.fileExists(atPath: game.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
-        let includesEngine = fm.fileExists(atPath: renpy.path, isDirectory: &isDirectory) && isDirectory.boolValue
-        guard includesEngine || containsGameFiles(in: game) else { return nil }
-
-        let libPython = pythonGeneration(root: gameRoot)
-        let (version, source) = readVersion(renpy: renpy, game: game, python: libPython)
+    static func detect(_ root: GameLayout.Folder) -> EngineMatch? {
+        let renpy = root.child("renpy")
+        let game = root.child("game")
+        let bare = game == nil && root.names.contains { isGameFile($0) && root.file($0) != nil }
+        guard bare || (game != nil && (renpy != nil || game?.containsScripts == true)) else { return nil }
+        let libPython = pythonGeneration(lib: root.child("lib")?.names ?? [])
+        let (version, source) = readVersion(renpy: renpy, game: game ?? root, python: libPython)
         var details: [String: String] = [:]
         if let source { details["versionSource"] = source }
         let python = libPython ?? pythonGeneration(version: version)
-        if includesEngine {
+        if renpy != nil && !bare {
             details["python"] = python
-            details["launcher"] = launcherScript(root: gameRoot)
+            details["launcher"] = launcherScript(root)
         } else {
             // Project tools such as convert.py are not game launchers.
             details["runtime"] = "bundled"
             details["python"] = python ?? "3"
         }
-        return EngineMatch(engine: id, version: version, details: details)
+        return EngineMatch(engine: id, version: version, mount: bare ? "game" : nil, details: details)
     }
 
     static func isGameFile(_ name: String) -> Bool {
         [".rpy", ".rpyc", ".rpym", ".rpymc", ".rpa", "_ren.py"].contains { name.hasSuffix($0) }
     }
 
-    private static func containsGameFiles(in game: URL) -> Bool {
-        guard let files = FileManager.default.enumerator(at: game, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
-        else { return false }
-        for case let url as URL in files where !url.hasDirectoryPath && isGameFile(url.lastPathComponent) {
-            return true
-        }
-        return false
-    }
-
     /// `version_tuple = (7, 3, 5, vc_version)` in `renpy/__init__.py` (Ren'Py 6–7), or
     /// `VersionTuple(8, 1, 3, vc_version)` (8.x), with the build number from `renpy/vc_version.py`.
     /// Ren'Py 7.5+ and 8.0+ share one engine source with a tuple for each Python
     /// (`if PY2: (7, 6, 0) else: (8, 1, 0)`); `python` picks the one the game ships with.
-    static func readVersion(renpy: URL, game: URL, python: String? = nil) -> (String?, String?) {
-        let vcVersion = (try? String(contentsOf: renpy.appendingPathComponent("vc_version.py"), encoding: .utf8))
-            .flatMap { firstMatch(#"vc_version\s*=\s*(\d+)"#, in: $0) }
-        if let vcFile = try? String(contentsOf: renpy.appendingPathComponent("vc_version.py"), encoding: .utf8),
+    static func readVersion(renpy: GameLayout.Folder?, game: GameLayout.Folder, python: String? = nil) -> (String?, String?) {
+        let vcFile = renpy?.text("vc_version.py")
+        let vcVersion = vcFile.flatMap { firstMatch(#"vc_version\s*=\s*(\d+)"#, in: $0) }
+        if let vcFile,
            let full = firstMatch(#"(?m)^version\s*=\s*u?['"]([0-9][0-9.]*)['"]"#, in: vcFile)
         {
             return (full, "renpy/vc_version.py")
         }
-        if let initFile = try? String(contentsOf: renpy.appendingPathComponent("__init__.py"), encoding: .utf8) {
+        if let initFile = renpy?.text("__init__.py") {
             let tuples = allMatches(#"version_tuple\s*=\s*(?:VersionTuple)?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)"#, in: initFile, groups: 3)
             let preferred = tuples.first { tuple in
                 switch python {
@@ -73,7 +60,7 @@ enum RenPyEngine: VNEngine {
                 return ((tuple + [vcVersion].compactMap { $0 }).joined(separator: "."), "renpy/__init__.py")
             }
         }
-        if let script = try? String(contentsOf: game.appendingPathComponent("script_version.txt"), encoding: .utf8),
+        if let script = game.text("script_version.txt"),
            let tuple = firstMatch(#"\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)"#, in: script, groups: 3)
         {
             return (tuple.joined(separator: "."), "game/script_version.txt")
@@ -83,8 +70,7 @@ enum RenPyEngine: VNEngine {
 
     /// Ren'Py 8 runs on Python 3, earlier versions on Python 2. The bundled `lib/` folder
     /// names say so directly (`py3-windows-x86_64` vs `py2-…` or the older `windows-i686`).
-    static func pythonGeneration(root: URL) -> String? {
-        let lib = (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("lib").path)) ?? []
+    static func pythonGeneration(lib: Set<String>) -> String? {
         if lib.contains(where: { $0.hasPrefix("py3-") || $0.hasPrefix("python3") }) { return "3" }
         if lib.contains(where: { $0.hasPrefix("py2-") || $0.hasPrefix("python2") || $0.hasPrefix("windows-") }) { return "2" }
         return nil
@@ -97,11 +83,10 @@ enum RenPyEngine: VNEngine {
     }
 
     /// The `<name>.py` next to `<name>.exe` that starts the game on PC.
-    static func launcherScript(root: URL) -> String? {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        return names.filter { $0.hasSuffix(".py") }
-            .first { names.contains(String($0.dropLast(3)) + ".exe") }
-            ?? names.first { $0.hasSuffix(".py") }
+    static func launcherScript(_ root: GameLayout.Folder) -> String? {
+        let scripts = root.names.filter { $0.hasSuffix(".py") }.sorted()
+        let launcher = scripts.first { root.names.contains(String($0.dropLast(3)) + ".exe") } ?? scripts.first
+        return launcher.flatMap { root.file($0) }.map { ($0 as NSString).lastPathComponent }
     }
 
     private static func firstMatch(_ pattern: String, in text: String) -> String? {

@@ -15,16 +15,22 @@ struct Acknowledgement: Decodable, Identifiable, Hashable {
 
     var id: String { name }
 
+    static let mkxp = Acknowledgement(name: "mkxp-z-apple-mobile", version: "v42",
+                                      licence: "GPL-3.0 with additional terms", file: "Acknowledgements.txt")
+
     static let all: [Acknowledgement] = {
         guard let url = Bundle.main.url(forResource: "acknowledgements", withExtension: "json", subdirectory: "Acknowledgements"),
               let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([Acknowledgement].self, from: data)
         else { return [] }
-        return list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (list + [mkxp]).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }()
 
     var text: String {
-        guard let url = Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Acknowledgements"),
+        let url = self == Self.mkxp
+            ? Bundle.main.privateFrameworksURL?.appending(path: "ShioriMKXP.framework").appending(component: file)
+            : Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Acknowledgements")
+        guard let url,
               let text = try? String(contentsOf: url, encoding: .utf8)
         else { return "" }
         return text
@@ -59,6 +65,12 @@ private struct AcknowledgementText: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                if item == .mkxp {
+                    Text("mkxp-z-apple-mobile, Copyright (C) 2026 Mateo M., [https://github.com/mateo-m/mkxp-z-apple-mobile](https://github.com/mateo-m/mkxp-z-apple-mobile)")
+                        .font(.footnote.monospaced())
+                    Text("Shiori contains a modified version of [mkxp-z-apple-mobile v42](https://github.com/mateo-m/mkxp-z-apple-mobile/tree/v42) packaged for iOS and visionOS. [Source and build scripts](https://github.com/depctg/shiori)")
+                        .font(.footnote.monospaced())
+                }
                 ForEach(paragraphs.indices, id: \.self) { index in
                     Text(paragraphs[index])
                         .font(.footnote.monospaced())

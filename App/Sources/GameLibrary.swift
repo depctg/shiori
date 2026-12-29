@@ -194,10 +194,11 @@ final class GameLibrary {
     /// Rebuilds statuses from disk: `game.json` means installed, leftover bookkeeping means paused.
     func scan() {
         let fm = FileManager.default
+        var rescans: [(GameRecord, URL)] = []
         for name in (try? fm.contentsOfDirectory(atPath: Self.gamesDirectory.path)) ?? [] {
             let url = Self.gamesDirectory.appendingPathComponent(name).appendingPathComponent("game.json")
             guard let data = try? Data(contentsOf: url),
-                  var record = try? Self.decoder.decode(GameRecord.self, from: data)
+                  let record = try? Self.decoder.decode(GameRecord.self, from: data)
             else { continue }
             sources.adopt(record, folder: url.deletingLastPathComponent())
             #if os(iOS)
@@ -211,20 +212,27 @@ final class GameLibrary {
                 continue
             }
             #endif
-            // Installed before Shiori knew its engine, or recorded as one no runtime takes (an
-            // older detector read Sakura Isekai Adventure's Ren'Py 8.1 as its Python 2 twin,
-            // 7.6): look again (detection reads a few small files).
+            // Older records can be missing the engine, the project path or a correct version.
             let stale = record.engine == nil
+                || (record.engine?.folder == nil && ["rpgmaker", "kirikiri"].contains(record.engine?.engine ?? ""))
                 || (record.engine?.engine == RenPyEngine.id && record.engine.map(RenPyEngine.incompatibility) != nil)
                 // Unity from before the layout check (any `_data` name), with no version or backend.
                 || (record.engine?.engine == "unity" && record.engine?.version == nil && record.engine?.details["backend"] == nil)
-            if stale,
-               let engine = EngineDetection.detect(gameRoot: url.deletingLastPathComponent().appendingPathComponent("base", isDirectory: true)),
-               engine != record.engine {
-                record.engine = engine
-                try? Self.encoder.encode(record).write(to: url, options: .atomic)
-            }
+            if stale { rescans.append((record, url)) }
             statuses[record.appID] = .installed(record)
+        }
+        // Legacy installs may contain thousands of assets. Inspect them one at
+        // a time off the main thread, without overwriting a newer installation.
+        Task {
+            for (old, url) in rescans {
+                let base = url.deletingLastPathComponent().appending(path: "base")
+                let match = await Task.detached(priority: .utility) { EngineDetection.detect(gameRoot: base) }.value
+                guard let match, match != old.engine, case .installed(old) = statuses[old.appID] else { continue }
+                var record = old
+                record.engine = match
+                try? Self.encoder.encode(record).write(to: url, options: .atomic)
+                statuses[record.appID] = .installed(record)
+            }
         }
         for name in (try? fm.contentsOfDirectory(atPath: Self.installsDirectory.path)) ?? [] {
             guard let appID = UInt32(name), statuses[appID] == nil else { continue }
@@ -290,11 +298,11 @@ final class GameLibrary {
             do {
                 guard !source.location.isLocal else { throw CocoaError(.fileReadNoSuchFile) }
                 try Self.prepareFolder(folder)
-                let size = try await install.copy(from: source.location) { progress in
+                let scan = try await install.copy(from: source.location) { progress in
                     Task { @MainActor in self.report(progress, for: appID) }
                 }
                 do {
-                    let record = try await Self.finish(appID: appID, name: name, folder: folder, install: install, size: size)
+                    let record = try await Self.finish(appID: appID, name: name, folder: folder, install: install, scan: scan)
                     statuses[appID] = .installed(record)
                     try? FileManager.default.removeItem(at: install.pending)
                 } catch {
@@ -414,16 +422,15 @@ final class GameLibrary {
         }
     }
 
-    /// Detects the engine and writes `game.json`. Detection reads a few small files, off the main actor.
+    /// Save the layout detected from the same Files selection that was copied.
     @concurrent private static func finish(
-        appID: UInt32, name: String, folder: URL, install: SourceInstall, size: UInt64
+        appID: UInt32, name: String, folder: URL, install: SourceInstall, scan: EngineScanResult
     ) async throws -> GameRecord {
         var base = install.root
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try base.setResourceValues(values)
-        let engine = EngineDetection.detect(gameRoot: base)
-        let record = GameRecord(appID: appID, name: name, engine: engine, installedAt: .now, sizeBytes: size)
+        let record = GameRecord(appID: appID, name: name, engine: scan.engine, installedAt: .now, sizeBytes: scan.installSize)
         try encoder.encode(record).write(to: folder.appendingPathComponent("game.json"), options: .atomic)
         return record
     }
@@ -646,7 +653,8 @@ final class GameLibrary {
     private func gameEnded(appID: UInt32, status: Int32) {
         launching = nil
         // The game never started: nothing to sync, and the app can carry on.
-        if status == RenPyEngine.notStarted || status == RenPyEngine.runtimeNotLoaded {
+        if record(for: appID)?.engine?.engine == RenPyEngine.id,
+           status == RenPyEngine.notStarted || status == RenPyEngine.runtimeNotLoaded {
             shiori_renpy_restore_hub()
             playingAppID = nil
             launchFailure = RenPyEngine.lastSessionError()
@@ -656,7 +664,7 @@ final class GameLibrary {
         }
         endingSession = appID
         #if os(iOS)
-        // The app closes after a Ren'Py game, so the session's report goes now.
+        // Shiori closes after an SDL game, so the session's report goes now.
         PlayerReports.shared.ended(appID: appID)
         #endif
         shiori_renpy_restore_hub()
@@ -769,7 +777,7 @@ final class GameLibrary {
         // Their game views aren't in the tvOS app: a session would open nothing.
         if Playability.iOSOnlyEngines.contains(engine.engine) { return Playability.notOnAppleTVMessage(engine.engine) }
         #endif
-        if ["artemis", "siglus", "luca", "catsystem2", "kirikiri"].contains(engine.engine) { return nil }
+        if Playability.windowEngines.contains(engine.engine) || engine.engine == RPGMaker.id { return nil }
         guard engine.engine == RenPyEngine.id else {
             return "\(EngineDetection.displayName(for: engine.engine)) isn't supported."
         }
@@ -847,7 +855,7 @@ final class GameLibrary {
         self.pendingLaunch = nil
         launching = nil
         shiori_vision_bind_scene(scene)
-        RunLoop.main.perform(inModes: [.default]) { pendingLaunch() }
+        RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { pendingLaunch() } }
     }
 
     func closeGameWindow(appID: UInt32) {
@@ -857,9 +865,10 @@ final class GameLibrary {
             playingAppID = nil
             launching = nil
         } else if playingAppID != nil {
-            // Ren'Py can't restart in-process. Ask it to quit so it flushes saves,
+            // The SDL engines can't restart in-process. Ask them to flush saves,
             // even when the user closed the scene without its confirmation sheet.
-            shiori_vision_control(5)
+            if record(for: appID)?.engine?.engine == RPGMaker.id { MKXPRuntime.stop() }
+            else { shiori_vision_control(5) }
             Task {
                 try? await Task.sleep(for: .seconds(3))
                 guard playingAppID == appID, endingSession == nil else { return }
@@ -889,8 +898,11 @@ final class GameLibrary {
         // The first game on an engine: its controls first, before the engine takes the screen.
         if ControlsGuide.shared.interceptPlay(appID: appID, engine: engine.engine, gameName: title) { return }
         #endif
-        let folder = folder(appID: appID, name: record.name)
-        if ["artemis", "kirikiri", "siglus", "luca", "catsystem2"].contains(engine.engine) {
+        let install = folder(appID: appID, name: record.name)
+        let folder: URL
+        do { folder = try engine.launchFolder(in: install) }
+        catch { launchFailure = error.localizedDescription; return }
+        if Playability.windowEngines.contains(engine.engine) {
             launching = (appID, .iCloud)
             let coverFolder = Self.runtimeCache(appID: appID).appendingPathComponent("cover", isDirectory: true)
             Task {
@@ -930,7 +942,7 @@ final class GameLibrary {
             }
             return
         }
-        let saves = folder.appendingPathComponent("saves", isDirectory: true)
+        let saves = install.appendingPathComponent("saves", isDirectory: true)
         try? FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
         #if os(visionOS)
         launching = (appID, .iCloud)
@@ -951,13 +963,26 @@ final class GameLibrary {
                 if let file { setenv(name, file.path, 1) } else { unsetenv(name) }
             }
             setenv("SHIORI_COVER_TITLE", title, 1)
-            log.notice("Launching \(appID) with Ren'Py \(engine.version ?? "?", privacy: .public)")
+            log.notice("Launching \(appID) with \(engine.engine) \(engine.version ?? "?", privacy: .public)")
             // Start from a run-loop block, not the main dispatch queue: the game runs inside
             // this call for as long as it plays, and SDL's nested run loop can only drain the
             // main queue (main-actor tasks, timers) if we aren't already occupying it.
             let launch: @MainActor () -> Void = {
                 #if os(iOS)
                 PlayerReports.shared.started(appID: appID, name: record.name, engine: engine.engine, engineVersion: engine.version)
+                #endif
+                #if !os(tvOS)
+                if engine.engine == RPGMaker.id {
+                    do {
+                        let status = try MKXPRuntime.run(folder: folder, match: engine, saves: saves)
+                        self.gameEnded(appID: appID, status: status)
+                    } catch {
+                        self.playingAppID = nil
+                        self.launching = nil
+                        self.launchFailure = error.localizedDescription
+                    }
+                    return
+                }
                 #endif
                 let status = RenPyEngine.launch(appID: appID, gameFolder: folder, match: engine, saves: saves,
                                                 cache: Self.runtimeCache(appID: appID))
@@ -967,7 +992,7 @@ final class GameLibrary {
             pendingLaunch = launch
             playingAppID = appID
             #else
-            RunLoop.main.perform(inModes: [.default]) { launch() }
+            RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { launch() } }
             #endif
         }
     }
@@ -1044,7 +1069,7 @@ final class GameLibrary {
         tasks[appID] = Task {
             var installed = record
             do {
-                let (scan, count) = try await install.update(from: source.location, appID: appID) { progress in
+                let (scan, count) = try await install.update(from: source.location) { progress in
                     Task { @MainActor in
                         if case .updating = self.statuses[appID] { self.statuses[appID] = .updating(progress) }
                     }

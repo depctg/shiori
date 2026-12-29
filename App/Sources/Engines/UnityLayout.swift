@@ -14,69 +14,25 @@ enum UnityLayout {
     /// Files a version string is read from: the first bytes of each start with it.
     static let versionFiles = ["globalgamemanagers", "data.unity3d", "maindata"]
 
-    /// Where the player is: the game root, or one folder down (WORLD END ECONOMiCA's HD
-    /// remasters keep it in `WEE3 HD/`). Nil when this isn't a Unity build.
-    struct Found {
-        /// The folder holding the player, relative to the game root ("" at the root).
-        var folder: String
-        /// The `<Name>_Data` folder's name, if there is one.
-        var dataFolder: String?
-    }
-
-    static func find(in root: URL) -> Found? {
-        if let found = look(at: root, relative: "") { return found }
-        for name in children(of: root) where isDirectory(root.appendingPathComponent(name)) {
-            if let found = look(at: root.appendingPathComponent(name), relative: name) { return found }
-        }
-        return nil
-    }
-
-    private static func look(at folder: URL, relative: String) -> Found? {
-        let names = children(of: folder)
-        let data = names.first { name in
-            name.lowercased().hasSuffix("_data")
-                && !Set(children(of: folder.appendingPathComponent(name)).map { $0.lowercased() }).isDisjoint(with: dataMarkers)
-        }
-        if data != nil || names.contains(where: { $0.lowercased() == "unityplayer.dll" }) {
-            return Found(folder: relative, dataFolder: data)
-        }
-        return nil
-    }
-
-    /// The match recorded for a Unity build: its version, read from the player's data
-    /// header (plain files only, nothing encrypted is touched), and Mono or IL2CPP.
-    static func match(in root: URL) -> EngineMatch? {
-        guard let found = find(in: root) else { return nil }
-        let base = found.folder.isEmpty ? root : root.appendingPathComponent(found.folder)
-        var match = EngineMatch(engine: "unity", version: nil)
-        let rootNames = Set(children(of: base).map { $0.lowercased() })
-        var dataNames: Set<String> = []
-        if let data = found.dataFolder {
-            let dataURL = base.appendingPathComponent(data)
-            dataNames = Set(children(of: dataURL).map { $0.lowercased() })
+    static func match(_ folder: GameLayout.Folder) -> EngineMatch? {
+        let data = folder.names.filter { $0.hasSuffix("_data") }.sorted().compactMap { folder.child($0) }
+            .first { !$0.names.isDisjoint(with: dataMarkers) }
+        guard data != nil || folder.file("unityplayer.dll") != nil else { return nil }
+        var match = EngineMatch(engine: "unity")
+        if let data {
             for name in versionFiles {
-                guard let actual = children(of: dataURL).first(where: { $0.lowercased() == name }),
-                      let version = version(in: dataURL.appendingPathComponent(actual)) else { continue }
+                guard let path = data.file(name), let bytes = try? folder.layout.files.prefix(of: path, length: 256),
+                      let version = version(inHeader: bytes) else { continue }
                 match.version = version
                 break
             }
         }
-        if rootNames.contains("gameassembly.dll") || dataNames.contains("il2cpp_data") {
+        if folder.names.contains("gameassembly.dll") || data?.names.contains("il2cpp_data") == true {
             match.details["backend"] = "IL2CPP"
-        } else if dataNames.contains("managed") {
+        } else if data?.names.contains("managed") == true {
             match.details["backend"] = "Mono"
         }
-        if !found.folder.isEmpty { match.details["folder"] = found.folder }
         return match
-    }
-
-    /// The Unity version at the start of a SerializedFile (`globalgamemanagers`, `mainData`)
-    /// or a UnityFS bundle (`data.unity3d`): e.g. `2018.4.0f1`.
-    static func version(in file: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 256) else { return nil }
-        return version(inHeader: head)
     }
 
     static func version(inHeader head: Data) -> String? {
@@ -89,14 +45,5 @@ enum UnityLayout {
         if let found = runs.lazy.compactMap({ $0.firstMatch(of: full) }).first { return String(found.output) }
         if let found = runs.lazy.compactMap({ $0.firstMatch(of: plain) }).first { return String(found.output) }
         return nil
-    }
-
-    private static func children(of folder: URL) -> [String] {
-        (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-    }
-
-    private static func isDirectory(_ url: URL) -> Bool {
-        var directory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
     }
 }

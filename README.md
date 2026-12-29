@@ -1,6 +1,6 @@
 # Shiori
 
-This fork plays visual novels you own on iPhone, iPad and Apple Vision Pro. Open **+** in the library or **Settings → Game Sources** and select ZIP files or folders in Files, one per game. Shiori checks their layout to identify the engine before installation.
+This fork plays visual novels and RPG Maker games you own on iPhone, iPad and Apple Vision Pro. Open **+** in the library or **Settings → Game Sources** and select ZIP files or folders in Files, one per game. Shiori checks their layout to identify the engine before installation.
 
 - **Download** installs the game and keeps the link to the original in Files.
 - **Files & Storage → Update** checks the linked source and copies new, changed, or missing files. Extra local files, saves, and patches stay in place. **Verify Files** checks the last downloaded version offline.
@@ -13,16 +13,19 @@ Shiori doesn't include or sell games. The links below refer to the upstream proj
 
 ## Engines
 
-Shiori runs each game on a native runtime for its engine. Each engine is its own repository and Swift package:
+Shiori runs each game on a native runtime for its engine.
 
 | Engine | Package | Runtime |
 |---|---|---|
 | Ren'Py 6.99–8 | in this repository (`App/RenPy`) | Ren'Py's own iOS runtime (renios), embedded CPython and SDL2 |
+| RPG Maker XP, VX and VX Ace (experimental) | [mkxp-z-apple-mobile v42](https://github.com/mateo-m/mkxp-z-apple-mobile/tree/v42) | mkxp-z with embedded Ruby |
 | KiriKiri / KiriKiri Z | [KiriKit](https://github.com/OWCramer/KiriKit) | krkr2's core with Shiori's environment and Metal compositor |
 | Artemis | [ArtemisKit](https://github.com/OWCramer/ArtemisKit) | Shiori's own interpreter (Swift, Lua 5.1) |
 | SiglusEngine | [SiglusKit](https://github.com/OWCramer/SiglusKit) | siglus_rs, patched |
 | Luca System | [LucaKit](https://github.com/OWCramer/LucaKit) | Shiori's own interpreter (Swift) |
 | CatSystem2 | [CatSystemKit](https://github.com/OWCramer/CatSystemKit) | Shiori's own interpreter (Swift), and the E-mote renderer KiriKit uses |
+
+For RPG Maker, add a self-contained ZIP or folder in Files, then choose **Download** and **Play**. Shiori detects `Data/Scripts.rxdata`, `.rvdata`, `.rvdata2` and the corresponding RGSS archives. A project can be one folder below a readme. Shiori also recognizes a resource folder selected directly. Include any required graphics, fonts and audio. MV and MZ use JavaScript and cannot run in mkxp-z. Save in the game before leaving, then reopen Shiori to return to the library.
 
 Movies use an LGPL build of FFmpeg (`Scripts/ffmpeg`, see below).
 
@@ -46,11 +49,12 @@ Then build each one (every script is safe to re-run):
 (cd KiriKit && Scripts/krkr2/fetch.sh && Scripts/krkr2/build-framework.sh)
 (cd SiglusKit && Scripts/siglus/fetch-siglus.sh && Scripts/siglus/build-ios-framework.sh)
 (cd LucaKit && Scripts/luca/fetch-vpx.sh && Scripts/luca/build-ios-vpx.sh)
+(cd shiori && Scripts/mkxp/build-frameworks.sh)
 (cd shiori && Scripts/build-renpy-runtimes.sh && Scripts/tv/build-renpy-tv.sh)
 cp -R KiriKit/Vendor/ShioriKrkr.xcframework SiglusKit/Vendor/ShioriSiglus.xcframework LucaKit/Vendor/ShioriVPX.xcframework shiori/Vendor/
 ```
 
-For Apple Vision Pro, run `Scripts/vision/build-frameworks.sh` from `shiori` after preparing the iOS frameworks. This builds arm64 device and simulator slices for the **ShioriVision** scheme. Games open in a separate window. Closing it returns to the library for engines that can restart. Ren’Py saves and exits Shiori.
+For Apple Vision Pro, run `Scripts/vision/build-frameworks.sh` from `shiori` after preparing the iOS frameworks. This builds arm64 device and simulator slices for the **ShioriVision** scheme. Games open in a separate window. Closing it returns to the library for engines that can restart. Ren’Py and mkxp-z sync saves and exit Shiori.
 
 Then generate the project and open it:
 
@@ -80,6 +84,10 @@ xcodegen generate --spec project.local.yml
 Shiori is free software under the [Mozilla Public License 2.0](LICENSE). Third-party components keep their own licences; the app shows their notices in Settings › About › Acknowledgements (`App/Resources/Acknowledgements`).
 
 FFmpeg, FriBidi and pygame_sdl2 are LGPL and linked statically: the build scripts above rebuild them from source, so a modified copy can be linked into Shiori.
+
+Shiori contains a modified version of [mkxp-z-apple-mobile](https://github.com/mateo-m/mkxp-z-apple-mobile/tree/v42) repackaged as an embedded framework. The build script verifies the [v42 mobile libraries](https://github.com/mateo-m/mkxp-z-apple-mobile/releases/tag/v42) and [ANGLE dependency](https://github.com/mateo-m/empo-deps/releases/tag/angle-2026-11-19). The mobile port ships under [GPLv3](https://github.com/mateo-m/mkxp-z-apple-mobile/blob/v42/LICENSE) with [additional terms](https://github.com/mateo-m/mkxp-z-apple-mobile/blob/v42/ADDITIONAL-TERMS.md).
+
+mkxp-z-apple-mobile, Copyright (C) 2026 Mateo M., [https://github.com/mateo-m/mkxp-z-apple-mobile](https://github.com/mateo-m/mkxp-z-apple-mobile)
 
 ### FFmpeg (LGPL)
 

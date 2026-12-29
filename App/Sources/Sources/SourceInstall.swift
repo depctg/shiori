@@ -52,13 +52,14 @@ struct SourceInstall: Sendable {
     var pending: URL { stateDirectory.appending(path: "transfer.json") }
 
     @concurrent func copy(from location: GameLocation,
-                          progress: @Sendable (DownloadProgress) -> Void) async throws -> UInt64 {
+                          progress: @Sendable (DownloadProgress) -> Void) async throws -> EngineScanResult {
         let fm = FileManager.default
         try fm.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: pending, options: .atomic)
         var staging = stateDirectory.appending(path: "staging")
         let checkpoint = stateDirectory.appending(path: "paused.json")
         return try location.read { files in
+            let scan = try EngineScanStore.detect(files)
             var hashes: [String: Fingerprint] = [:]
             if let data = try? Data(contentsOf: checkpoint),
                let paused = try? JSONDecoder().decode(Checkpoint.self, from: data),
@@ -102,7 +103,7 @@ struct SourceInstall: Sendable {
                 try fm.removeItem(at: root)
             }
             try fm.moveItem(at: staging, to: root)
-            return done
+            return scan
         }
     }
 
@@ -130,11 +131,11 @@ struct SourceInstall: Sendable {
 
     /// Read the live source once under its Files security scope. Stage only repairs
     /// so a failed read leaves the installed game and its verification hashes intact.
-    @concurrent func update(from location: GameLocation, appID: UInt32,
+    @concurrent func update(from location: GameLocation,
                             progress: @Sendable (DownloadProgress) -> Void) async throws -> (EngineScanResult, Int) {
         guard !location.isLocal else { throw CocoaError(.fileReadUnsupportedScheme) }
         return try location.read { source in
-            let scan = try EngineScanStore.detect(source, appID: appID)
+            let scan = try EngineScanStore.detect(source)
             let fm = FileManager.default
             let staging = stateDirectory.appending(path: "updating", directoryHint: .isDirectory)
             if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }

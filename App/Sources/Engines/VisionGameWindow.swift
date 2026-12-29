@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor
 final class VisionGameScene {
     static let shared = VisionGameScene()
-    private weak var scene: UIWindowScene?
+    private(set) weak var scene: UIWindowScene?
     private weak var games: GameLibrary?
     private var appID: UInt32?
     private var aspect: CGFloat = 16.0 / 9
@@ -95,7 +95,13 @@ struct VisionGameWindow: View {
         }
         .onGeometryChange(for: CGSize.self, of: \.size) { LaptopPad.shared.area = $0 }
         .ornament(visibility: .visible, attachmentAnchor: .scene(.bottom), contentAlignment: .top) {
-            GameControls(renPy: games.record(for: appID)?.engine?.engine == "renpy")
+            Group {
+                if games.record(for: appID)?.engine?.engine == RPGMaker.id {
+                    MKXPControls().glassBackgroundEffect(in: RoundedRectangle(cornerRadius: 34))
+                } else {
+                    GameControls(renPy: games.record(for: appID)?.engine?.engine == "renpy")
+                }
+            }
                 .padding(.top, 24)
                 .handlesGameControllerEvents(matching: .gamepad)
         }

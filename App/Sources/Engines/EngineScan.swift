@@ -29,7 +29,8 @@ enum Playability: Equatable {
 
     /// Engines whose runtimes aren't built for Apple TV yet (their game views are left out
     /// of the tvOS app), so Play is never offered there.
-    static let iOSOnlyEngines: Set<String> = ["kirikiri", "siglus", "catsystem2"]
+    static let iOSOnlyEngines: Set<String> = ["kirikiri", "siglus", "catsystem2", RPGMaker.id]
+    static let windowEngines: Set<String> = ["artemis", "kirikiri", "siglus", "luca", "catsystem2"]
 
     static func notOnAppleTVMessage(_ engine: String) -> String {
         "\(EngineDetection.displayName(for: engine)) games play on an iPhone or iPad, not on Apple TV yet."
@@ -49,7 +50,7 @@ enum Playability: Equatable {
             return
         }
         #endif
-        if ["artemis", "kirikiri", "siglus", "luca", "catsystem2"].contains(engine.engine) { self = .playable; return }
+        if Self.windowEngines.contains(engine.engine) || engine.engine == RPGMaker.id { self = .playable; return }
         guard engine.engine == RenPyEngine.id else {
             self = .unsupportedEngine(EngineDetection.displayName(for: engine.engine))
             return
@@ -64,6 +65,7 @@ enum Playability: Equatable {
     /// Short label for badges: "Ren'Py 8", "Ren'Py 7", "Kirikiri", "?".
     static func badge(_ engine: EngineMatch?) -> String {
         guard let engine else { return "Unknown engine" }
+        if engine.engine == RPGMaker.id, let version = engine.version { return "RPG Maker \(version) · mkxp-z" }
         let name = EngineDetection.displayName(for: engine.engine)
         if engine.engine == RenPyEngine.id, let major = engine.version?.split(separator: ".").first {
             return "\(name) \(major)"
@@ -102,7 +104,7 @@ final class EngineScanStore {
     private let sources: SourceLibrary
 
     /// Bumped when detection changes, so older results are scanned again.
-    static let cacheName = "engine-scan-10.json"
+    static let cacheName = "engine-scan-11.json"
     private static var url: URL { URL.shioriSupport.appendingPathComponent(cacheName) }
 
     init(sources: SourceLibrary) {
@@ -122,7 +124,7 @@ final class EngineScanStore {
     }
 
     #if !os(tvOS)
-    /// Read the layout once for both the library ID and the original detector.
+    /// Read the layout once for both the library ID and engine detection.
     func add(_ url: URL, replacing: UInt32?) async throws -> UInt32 {
         let location = try GameLocation.selection(url)
         let (gameID, result) = try await Self.inspect(location)
@@ -134,7 +136,7 @@ final class EngineScanStore {
     @concurrent private static func inspect(_ location: GameLocation) async throws -> (UInt32, EngineScanResult) {
         try location.read { files in
             let id = files.gameID
-            return (id, try detect(files, appID: id))
+            return (id, try detect(files))
         }
     }
     #endif
@@ -177,72 +179,18 @@ final class EngineScanStore {
         try? JSONEncoder().encode(encodable).write(to: Self.url, options: .atomic)
     }
 
-    /// Mirrors the game's top-level layout (and the few files engines are recognised by)
-    /// into a temporary folder, then runs the same detection used after a real download.
     @concurrent private static func scanOne(_ source: GameSource) async -> EngineScanResult {
         do {
             return try source.location.read { preview in
-                try detect(preview, appID: source.id)
+                try detect(preview)
             }
         } catch {
             return EngineScanResult(engine: nil, installSize: 0, scannedAt: .now, error: error.localizedDescription)
         }
     }
 
-    nonisolated static func detect(_ preview: GameFiles, appID: UInt32) throws -> EngineScanResult {
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("scan-\(appID)-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: root) }
-        try fm.createDirectory(at: root, withIntermediateDirectories: true)
-
-        // Placeholders for everything two levels deep, plus a few deeper marker files.
-        // Folders first (any path with children is a folder), then empty files.
-        var markers: Set<String> = ["www/js/rpg_core.js", "js/rmmz_core.js", "resources/app/tyrano"]
-        // A project may keep every script in a subfolder. One placeholder suffices.
-        if let script = preview.items.first(where: { path, item in
-            !item.isDirectory && path.hasPrefix("game/") && RenPyEngine.isGameFile(path)
-        }) {
-            markers.insert(script.key.lowercased())
-        }
-        // A Unity player one folder down (`WEE3 HD/WEE3_Data/…`) is looked at one level deeper.
-        func unityNested(_ parts: [String]) -> Bool { parts.count >= 3 && parts[1].lowercased().hasSuffix("_data") }
-        var folders = Set(preview.items.compactMap { $0.value.isDirectory && $0.key.split(separator: "/").count <= 2 ? $0.key : nil })
-        for path in preview.items.keys {
-            let parts = path.split(separator: "/").map(String.init)
-            let limit = unityNested(parts) ? 4 : 3
-            for depth in 1 ..< min(parts.count, limit) { folders.insert(parts.prefix(depth).joined(separator: "/")) }
-        }
-        for folder in folders {
-            try fm.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
-        }
-        for path in preview.items.keys where !folders.contains(path) {
-            let parts = path.split(separator: "/").map(String.init)
-            let depth = parts.count
-            guard depth <= 2 || markers.contains(path.lowercased()) || (depth == 3 && unityNested(parts)) else { continue }
-            let url = root.appendingPathComponent(path)
-            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
-        }
-        // The files Ren'Py's version is read from.
-        for path in ["renpy/vc_version.py", "renpy/__init__.py", "game/script_version.txt"] {
-            if let data = try preview.contents(of: path, maxSize: 512 << 10) {
-                let url = root.appendingPathComponent(path)
-                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: url)
-            }
-        }
-        var engine = EngineDetection.detect(gameRoot: root)
-        // Unity: the version sits in the first bytes of the player's data (one chunk).
-        if engine?.engine == "unity", let found = UnityLayout.find(in: root), let data = found.dataFolder {
-            let folder = found.folder.isEmpty ? data : "\(found.folder)/\(data)"
-            for name in UnityLayout.versionFiles {
-                guard let path = preview.items.keys.first(where: { $0.lowercased() == "\(folder)/\(name)".lowercased() }),
-                      let head = try preview.prefix(of: path, length: 256), !head.isEmpty else { continue }
-                try head.prefix(4096).write(to: root.appendingPathComponent(path))
-                engine = EngineDetection.detect(gameRoot: root)
-                break
-            }
-        }
-        return EngineScanResult(engine: engine, installSize: preview.totalSize, scannedAt: .now)
+    nonisolated static func detect(_ preview: GameFiles) throws -> EngineScanResult {
+        try Task.checkCancellation()
+        return EngineScanResult(engine: EngineDetection.detect(preview), installSize: preview.totalSize, scannedAt: .now)
     }
 }

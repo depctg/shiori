@@ -265,11 +265,7 @@ struct RootView: View {
             .onChange(of: gameOnScreen, initial: true) { _, open in ControllerInput.gameOnScreen = open }
     }
 
-    /// An in-process game's session is open (Ren'Py games are gated by the runtime itself).
-    private var gameOnScreen: Bool {
-        games.artemisSession != nil || games.siglusSession != nil || games.lucaSession != nil
-            || games.catSystemSession != nil || games.kirikiriSession != nil
-    }
+    private var gameOnScreen: Bool { games.runningGameAppID != nil }
 
     @ViewBuilder private var content: some View {
         #if os(tvOS)

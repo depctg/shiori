@@ -42,12 +42,7 @@ enum ShioriKrkrRuntime {
         let root = runner.appendingPathComponent("game", isDirectory: true)
         try? fileManager.removeItem(at: root)
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-        // Some resource-only releases put the whole project under data/ beside
-        // documentation. Keep the install intact and mount that project for play.
-        let base = gameFolder.appendingPathComponent("base", isDirectory: true)
-        let names = try fileManager.contentsOfDirectory(atPath: base.path).map { $0.lowercased() }
-        let direct = names.contains("data.xp3") || names.contains("startup.tjs")
-        let project = direct ? base : EngineDetection.kirikiriDataFolder(in: base) ?? base
+        let project = gameFolder.appendingPathComponent("base", isDirectory: true)
         let patch = gameFolder.appendingPathComponent("patch", isDirectory: true)
         try LayeredGameRoot.overlay(base: project,
                                     patch: fileManager.fileExists(atPath: patch.path) ? patch : nil,
@@ -57,7 +52,8 @@ enum ShioriKrkrRuntime {
         try fileManager.createSymbolicLink(at: root.appendingPathComponent("savedata"), withDestinationURL: saves)
         // Both the engine and startup scripts using System.addFont look here.
         // Unpacked releases can put the font beside data/ or inside it.
-        let folders = project == base ? [patch, base] : [patch, patch.appending(path: project.lastPathComponent), project, base]
+        let resolved = project.resolvingSymlinksInPath()
+        let folders = [patch, project] + (resolved.lastPathComponent.lowercased() == "data" ? [resolved.deletingLastPathComponent()] : [])
         if let font = defaultFont(in: folders) {
             try fileManager.createSymbolicLink(at: root.appendingPathComponent("default.ttf"), withDestinationURL: font)
         }

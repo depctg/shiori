@@ -10,7 +10,7 @@ out="$PWD/Vendor/vision"
 mkdir -p "$out"
 work=$(mktemp -d "$out/tmp.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-for name in RenPy7 RenPy8 MetalANGLE ShioriKrkr ShioriSiglus ShioriVPX ShioriFFmpeg; do
+for name in RenPy7 RenPy8 MetalANGLE ShioriKrkr ShioriMKXP ShioriSiglus ShioriVPX ShioriFFmpeg; do
     args=()
     for slice in device simulator; do
         if [[ $slice == device ]]; then

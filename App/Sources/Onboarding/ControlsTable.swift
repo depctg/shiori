@@ -8,7 +8,7 @@
 /// input code when gestures change.
 enum ControlsTable {
     /// The engines with a guide, in the order Settings lists them.
-    static let engines = ["renpy", "artemis", "kirikiri", "siglus", "luca", "catsystem2"]
+    static let engines = ["renpy", "artemis", "kirikiri", "siglus", "luca", "catsystem2", RPGMaker.id]
 
     static func controls(for engine: String) -> EngineControls {
         switch engine {
@@ -18,6 +18,7 @@ enum ControlsTable {
         case "siglus": siglus
         case "luca": luca
         case "catsystem2": catSystem
+        case RPGMaker.id: mkxp
         default: generic(engine)
         }
     }
@@ -229,6 +230,30 @@ enum ControlsTable {
             ControlRow("rb.rectangle.roundedbottom", "Hold RB or RT", "Skip"),
             ControlRow("x.circle", "X", "Turn auto on or off"),
             ControlRow("line.3.horizontal.circle", "Menu", "CONFIG"),
+            ControlRow("ellipsis.circle", "Options", "Leave the game"),
+        ]
+    )
+
+    private static let mkxpButtons = [
+        ControlRow("dpad", "D-pad", "Move or choose"),
+        ControlRow("a.circle", "A", "Confirm or interact"),
+        ControlRow("b.circle", "B", "Cancel or open the menu"),
+        ControlRow("x.circle", "Hold X", "Dash in games that support it"),
+    ]
+
+    private static let mkxp = EngineControls(
+        engine: RPGMaker.id,
+        note: "Experimental support for RPG Maker XP, VX and VX Ace. Save before leaving. Reopen Shiori to return to the library.",
+        touch: mkxpButtons + [ControlRow("rectangle.portrait.and.arrow.right", "Leave", "Close the game")],
+        pointer: [ControlRow("cursorarrow.click", "Click or hold", "Use the on-screen controls")],
+        keyboard: [
+            ControlRow("arrowkeys", "Arrow keys", "Move or choose"),
+            ControlRow("return", "Return", "Confirm or interact"),
+            escape,
+            ControlRow("shift", "Shift", "Dash"),
+        ],
+        controller: mkxpButtons + [
+            ControlRow("l.joystick", "Left stick", "Move or choose"),
             ControlRow("ellipsis.circle", "Options", "Leave the game"),
         ]
     )

@@ -3,3 +3,6 @@
 // https://mozilla.org/MPL/2.0/.
 
 #import "RenPyRuntime.h"
+#if !TARGET_OS_TV
+#import "../Sources/Engines/MKXP/MKXPBridge.h"
+#endif
