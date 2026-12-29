@@ -4,6 +4,7 @@
 
 import AVFoundation
 import CKiriKit
+import CoreText
 import GameController
 import Metal
 import os
@@ -34,8 +35,7 @@ enum ShioriKrkrRuntime {
     }
 
     /// The folder the engine opens: `base/` with `patch/` over it (LayeredGameRoot), its
-    /// `savedata/` linked to the game's `saves/`, and Shiori's bundled Japanese font as the
-    /// fallback `default.ttf` the engine looks for. Rebuilt each launch.
+    /// `savedata/` linked to the game's `saves/`, and a per-game `default.ttf`. Rebuilt each launch.
     static func prepareRoot(gameFolder: URL) throws -> URL {
         let fileManager = FileManager.default
         let runner = URL.cachesDirectory.appendingPathComponent("ShioriKrkr/\(gameFolder.lastPathComponent)", isDirectory: true)
@@ -55,10 +55,26 @@ enum ShioriKrkrRuntime {
         let saves = gameFolder.appendingPathComponent("saves", isDirectory: true)
         try? fileManager.createDirectory(at: saves, withIntermediateDirectories: true)
         try fileManager.createSymbolicLink(at: root.appendingPathComponent("savedata"), withDestinationURL: saves)
-        if let font = Bundle.main.url(forResource: "BIZUDGothic-Regular", withExtension: "ttf", subdirectory: "SiglusFonts") {
-            try? fileManager.createSymbolicLink(at: root.appendingPathComponent("default.ttf"), withDestinationURL: font)
+        // Both the engine and startup scripts using System.addFont look here.
+        // Unpacked releases can put the font beside data/ or inside it.
+        let folders = project == base ? [patch, base] : [patch, patch.appending(path: project.lastPathComponent), project, base]
+        if let font = defaultFont(in: folders) {
+            try fileManager.createSymbolicLink(at: root.appendingPathComponent("default.ttf"), withDestinationURL: font)
         }
         return root
+    }
+
+    private static func defaultFont(in folders: [URL]) -> URL? {
+        for folder in folders {
+            guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { continue }
+            for name in ["default.ttf", "default.ttc", "default.otf", "default.otc"] {
+                if let file = files.first(where: { $0.lastPathComponent.lowercased() == name }),
+                   CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) != nil {
+                    return file
+                }
+            }
+        }
+        return Bundle.main.url(forResource: "BIZUDGothic-Regular", withExtension: "ttf", subdirectory: "SiglusFonts")
     }
 
     /// The PC executable's name (System.exeName); never opened.
