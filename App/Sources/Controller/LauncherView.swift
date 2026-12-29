@@ -2,6 +2,7 @@
 // If a copy of the MPL was not distributed with this file, You can obtain one at
 // https://mozilla.org/MPL/2.0/.
 
+import GameController
 import SwiftUI
 
 /// The library as a console launcher, for when a game controller is in hand: the focused
@@ -56,8 +57,10 @@ struct LauncherView: View {
         .animation(.smooth(duration: 0.2), value: menu?.id)
         .onAppear { pad.handler = handle }
         .onChange(of: filter) { selection = 0 }
+        #if os(visionOS)
+        .handlesGameControllerEvents(matching: .gamepad)
+        #endif
         #if !os(tvOS)
-        // (The launcher is iPhone and iPad only; the Apple TV has its own game page.)
         .sheet(item: $detail) { game in
             NavigationStack { GameDetailView(game: game) }
         }

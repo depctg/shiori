@@ -5,6 +5,9 @@
 #import "RenPyRuntime.h"
 
 @import UIKit;
+#if TARGET_OS_VISION
+#import <GameController/GameController.h>
+#endif
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -801,6 +804,13 @@ static void AttachSDLWindowsToScene(void) {
             UIWindow *window = scene
                 ? ((id (*)(id, SEL, UIWindowScene *))sceneInit)(self, @selector(initWithWindowScene:), scene)
                 : ((id (*)(id, SEL, CGRect))frameInit)(self, @selector(initWithFrame:), frame);
+#if TARGET_OS_VISION
+            // SDL's window sits above SwiftUI and replaces its GL view on resume.
+            // Route gamepad presses to ControllerInput for the window's lifetime.
+            GCEventInteraction *gamepad = [GCEventInteraction new];
+            gamepad.handledEventTypes = GCUIEventTypeGamepad;
+            [window addInteraction:gamepad];
+#endif
             [[ShioriGestures shared] attachToWindow:window];
             gameWindow = window;
             // Once SDL has shown it, keep the hub's own window from showing through.

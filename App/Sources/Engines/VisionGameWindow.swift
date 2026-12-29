@@ -3,6 +3,7 @@
 // https://mozilla.org/MPL/2.0/.
 
 #if os(visionOS)
+import GameController
 import SwiftUI
 
 /// Keep the controls outside the content bounds so uniform resizing preserves
@@ -33,6 +34,8 @@ final class VisionGameScene {
     @objc private func disconnected() {
         NotificationCenter.default.removeObserver(self)
         if let appID { games?.closeGameWindow(appID: appID) }
+        // The system can tear down the game view before its leave callback runs.
+        ControllerInput.gameReceiver = nil
         scene = nil
         appID = nil
         aspect = 16.0 / 9
@@ -84,6 +87,7 @@ struct VisionGameWindow: View {
             }
         }
         .ignoresSafeArea()
+        .handlesGameControllerEvents(matching: .gamepad)
         .background {
             GameSceneReader { windowScene in
                 VisionGameScene.shared.attach(windowScene, games: games, appID: appID)
@@ -93,6 +97,7 @@ struct VisionGameWindow: View {
         .ornament(visibility: .visible, attachmentAnchor: .scene(.bottom), contentAlignment: .top) {
             GameControls(renPy: games.record(for: appID)?.engine?.engine == "renpy")
                 .padding(.top, 24)
+                .handlesGameControllerEvents(matching: .gamepad)
         }
         .onChange(of: games.runningGameAppID) { _, current in
             if current != appID { dismiss() }

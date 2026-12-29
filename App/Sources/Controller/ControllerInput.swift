@@ -114,8 +114,8 @@ final class ControllerInput {
     }
 
     private func refresh() {
-        let current = GCController.current ?? GCController.controllers().first { $0.extendedGamepad != nil }
-        controller = current?.extendedGamepad != nil ? current : nil
+        let current = GCController.current
+        controller = current?.extendedGamepad != nil ? current : GCController.controllers().first { $0.extendedGamepad != nil }
         #if os(tvOS)
         remote = GCController.controllers().first { $0.extendedGamepad == nil && $0.microGamepad != nil }
         remote?.microGamepad?.reportsAbsoluteDpadValues = false
