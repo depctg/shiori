@@ -10,7 +10,7 @@
 // Load only for an RGSS session. Other runtimes carry their own SDL and Ruby
 // cannot be initialized twice. Take signatures from the pinned engine header.
 #define MKXP_FUNCTIONS(F) \
-    F(run_app) F(setGamePath) F(setUserDataDirectory) F(setLauncherIdentity) \
+    F(run_app) F(setGamePath) F(setUserDataDirectory) F(setSharedFontsDirectory) F(setLauncherIdentity) \
     F(setConfigOverlayJSON) F(setNetworkEnabled) F(setActiveRubyVersion) \
     F(setCheatsEnabled) F(setGameControllerCaptureEnabled) F(injectKeyEvent) F(requestTerminate) \
     F(setTouchMouseEnabled) F(injectPointerEvent) \

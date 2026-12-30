@@ -58,6 +58,19 @@ enum MKXPRuntime {
         // Don't open a bundled save slot through a link back into base/.
         let slots = names.map { $0.lowercased() }.filter { $0.hasPrefix("save") && $0.hasSuffix("." + version.scripts) }
         try LayeredGameRoot.overlay(base: root, patch: nil, into: saves, skipping: Set(existing + writable + slots))
+        // mkxp-z's font scanner skips linked directories. Mount the merged
+        // fonts from a private copy so Windows font installers cannot change base/.
+        let fonts = root.appending(path: ".fonts")
+        if let name = names.first(where: { $0.lowercased() == "fonts" }) {
+            let source = root.appending(component: name).resolvingSymlinksInPath()
+            let entries = (try? fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []
+            for file in entries where ["ttf", "otf"].contains(file.pathExtension.lowercased()) {
+                let original = file.resolvingSymlinksInPath()
+                guard (try? original.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+                try fm.createDirectory(at: fonts, withIntermediateDirectories: true)
+                try fm.copyItem(at: original, to: fonts.appending(component: file.lastPathComponent))
+            }
+        }
         let options: [String: Any] = ["execName": executable, "rgssVersion": index + 1, "gameFolder": "",
                                       "allowSymlinks": true, "JITEnable": false, "YJITEnable": false]
         let overlay = try JSONSerialization.data(withJSONObject: options)
@@ -76,9 +89,14 @@ enum MKXPRuntime {
         engine.setLauncherIdentity("Shiori", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
         engine.setDebugLogPath(log.path)
         engine.setUserDataDirectory(userData.path)
+        if fm.fileExists(atPath: fonts.path) { engine.setSharedFontsDirectory(fonts.path) }
         engine.setNetworkEnabled(false)
         engine.setCheatsEnabled(false)
-        engine.setActiveRubyVersion(index == 2 ? MKXP_RUBY_19 : MKXP_RUBY_18)
+        // A game packaged for mkxp-z can use modern Ruby with the XP or VX
+        // graphics and data formats. Keep the original interpreter for RGSS releases.
+        let classicRuby = index == 2 ? MKXP_RUBY_19 : MKXP_RUBY_18
+        let usesMKXP = names.contains { $0.lowercased() == "mkxp.json" }
+        engine.setActiveRubyVersion(usesMKXP ? MKXP_RUBY_31 : classicRuby)
         engine.setConfigOverlayJSON(String(decoding: overlay, as: UTF8.self))
         engine.setGameControllerCaptureEnabled(false)
         engine.setTouchMouseEnabled(true)

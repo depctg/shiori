@@ -25,7 +25,9 @@ Shiori runs each game on a native runtime for its engine.
 | Luca System | [LucaKit](https://github.com/OWCramer/LucaKit) | Shiori's own interpreter (Swift) |
 | CatSystem2 | [CatSystemKit](https://github.com/OWCramer/CatSystemKit) | Shiori's own interpreter (Swift), and the E-mote renderer KiriKit uses |
 
-For RPG Maker, add a self-contained ZIP or folder in Files, then choose **Download** and **Play**. Shiori detects `Data/Scripts.rxdata`, `.rvdata`, `.rvdata2` and the corresponding RGSS archives. A project can be one folder below a readme. Shiori also recognizes a resource folder selected directly. Include any required graphics, fonts and audio. MV and MZ use JavaScript and cannot run in mkxp-z. Save in the game before leaving, then reopen Shiori to return to the library.
+For RPG Maker, add a self-contained ZIP or folder in Files, then choose **Download** and **Play**. Shiori detects `Data/Scripts.rxdata`, `.rvdata`, `.rvdata2` and the corresponding RGSS archives. A project can be one folder below a readme. Shiori also recognizes a resource folder selected directly. Include any required graphics, fonts and audio.
+
+Shiori uses Ruby 3.1 when the game or its patch includes a root `mkxp.json`. Otherwise it uses Ruby 1.8 for XP and VX, or Ruby 1.9 for VX Ace. MV and MZ use JavaScript and cannot run in mkxp-z. Save in the game before leaving, then reopen Shiori to return to the library.
 
 Movies use an LGPL build of FFmpeg (`Scripts/ffmpeg`, see below).
 
