@@ -2,8 +2,8 @@
 
 This fork plays visual novels and RPG Maker games you own on iPhone, iPad and Apple Vision Pro. Open **+** in the library or **Settings → Game Sources** and select a ZIP or folder from Files or Sylphy for each game. Shiori checks their layout to identify the engine before installation.
 
-- **Settings → Network → Sylphy** generates a node name for this device. Enter your 64-digit hexadecimal network key and a `ws://` or `wss://` endpoint. Shiori stores these settings in this device’s Keychain.
-- **Game Sources → Find on Sylphy** searches with Sylphy’s built-in `find -name`. Enter part of a case-sensitive name or a pattern such as `Demo*.zip`. Select the matching ZIP or folder to link its full Sylphy path. Shiori reads namespaces and byte ranges directly through the native library. No Files export is needed.
+- **Settings → Network → Sylphy** generates a node name for this device. Enter your 64-digit hexadecimal network key and a `ws://` or `wss://` endpoint. For Cloudflare Access, choose **Service Token** and enter the client ID and secret, or choose **Access Token** and enter the token. Both require a secure endpoint. Shiori accepts an `https://` address as `wss://` and stores credentials in this device’s Keychain. Changing the endpoint clears the Cloudflare credentials.
+- **Game Sources → Find on Sylphy** searches with Sylphy’s built-in `find`. Enter part of a case-sensitive name or a pattern such as `Demo*.zip`. Select the matching ZIP or folder to link its full Sylphy path. Shiori reads namespaces and byte ranges directly through the native library. No Files export is needed.
 - **Download** installs the game and keeps the link to the original source.
 - **Files & Storage → Update** checks the linked source and copies new, changed, or missing files. Extra local files, saves, and patches stay in place. **Verify Files** checks the last downloaded version offline.
 - **Settings → Save Sync → Choose Save Folder** lets you choose a shared folder in iCloud Drive on each device. Saves go in `Shiori/Saves` inside that folder.
@@ -61,7 +61,7 @@ rustup toolchain install 1.89.0 --component rust-src --target aarch64-apple-ios,
 cp -R KiriKit/Vendor/ShioriKrkr.xcframework SiglusKit/Vendor/ShioriSiglus.xcframework LucaKit/Vendor/ShioriVPX.xcframework shiori/Vendor/
 ```
 
-The Sylphy script builds a static XCFramework for arm64 devices and simulators. It uses the local Sylphy checkout (`8d10c70` tested), its Cargo lockfile and Rust’s standard library sources for visionOS. Set `SYLPHY_DIR` to override the default `../../rust/sylphy` relative to Shiori.
+The Sylphy script builds a static XCFramework for arm64 devices and simulators. It uses the local Sylphy checkout (`f7c0d3d`, protocol `sylphy/23`), its Cargo lockfile and Rust’s standard library sources for visionOS. Set `SYLPHY_DIR` to override the default `../../rust/sylphy` relative to Shiori.
 
 For Apple Vision Pro, run `Scripts/vision/build-frameworks.sh` from `shiori` after preparing the iOS frameworks. This builds arm64 device and simulator slices for the **ShioriVision** scheme. Games open in a separate window. Closing it returns to the library for engines that can restart. Ren’Py and mkxp-z sync saves and exit Shiori.
 

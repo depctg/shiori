@@ -18,6 +18,13 @@ struct SylphySettings: Codable {
     var key = ""
     var endpoint = ""
 
+    // Optional so existing Keychain profiles continue to decode.
+    enum Cloudflare: Codable {
+        case service(clientID: String, clientSecret: String)
+        case token(String)
+    }
+    var cloudflare: Cloudflare?
+
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.owencramer.vnhub.sylphy",
@@ -39,16 +46,46 @@ struct SylphySettings: Codable {
         return try JSONDecoder().decode(Self.self, from: data)
     }
 
+    private var socketEndpoint: String {
+        guard endpoint.hasPrefix("https://") else { return endpoint }
+        return "wss://" + endpoint.dropFirst("https://".count)
+    }
+
+    /// Send credentials only inside the selected TLS endpoint. Sylphy owns
+    /// the WebSocket handshake and the Cloudflare Access headers.
+    func configuration() throws -> String {
+        var destination: [String: Any] = ["url": socketEndpoint]
+        if let cloudflare {
+            guard socketEndpoint.hasPrefix("wss://") else { throw SylphyError("Cloudflare Access requires a wss:// endpoint.") }
+            func credential(_ value: String) throws -> String {
+                guard !value.isEmpty, value.utf8.allSatisfy({ (33...126).contains($0) }) else {
+                    throw SylphyError("Enter all Cloudflare Access credentials without spaces or line breaks.")
+                }
+                return value
+            }
+            switch cloudflare {
+            case let .service(id, secret):
+                destination["cloudflare_access"] = try ["client_id": credential(id), "client_secret": credential(secret)]
+            case let .token(token):
+                destination["cf_access_token"] = try credential(token)
+            }
+        }
+        let profile: [String: Any] = ["name": name, "key": key, "endpoint": destination]
+        let data = try JSONSerialization.data(withJSONObject: profile, options: .sortedKeys)
+        return String(decoding: data, as: UTF8.self)
+    }
+
     func save() throws {
         guard (1...48).contains(name.utf8.count), name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 })
         else { throw SylphyError("Use 1–48 lowercase letters, digits or hyphens for the node name.") }
         if !key.isEmpty || !endpoint.isEmpty {
             guard key.utf8.count == 64, key.allSatisfy(\.isHexDigit) else { throw SylphyError("Enter a 64-digit hexadecimal network key.") }
-            guard let parts = URLComponents(string: endpoint), ["ws", "wss"].contains(parts.scheme),
+            guard let parts = URLComponents(string: socketEndpoint), ["ws", "wss"].contains(parts.scheme),
                   parts.host?.isEmpty == false, parts.user == nil, parts.password == nil, parts.fragment == nil,
                   (1...65535).contains(parts.port ?? 80), !endpoint.contains(where: \.isWhitespace)
             else { throw SylphyError("Enter a ws:// or wss:// endpoint without embedded credentials.") }
         }
+        _ = try configuration()
         let attributes: [String: Any] = [kSecValueData as String: try JSONEncoder().encode(self),
                                         kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         var status = SecItemUpdate(Self.query as CFDictionary, attributes as CFDictionary)
@@ -85,9 +122,7 @@ final class SylphySession {
     init() throws {
         let settings = try SylphySettings.load()
         guard !settings.key.isEmpty else { throw SylphyError("Set up Sylphy in Settings › Network first.") }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let config = String(decoding: try encoder.encode(settings), as: UTF8.self)
+        let config = try settings.configuration()
         var session: OpaquePointer?
         try Self.check(shiori_syl_open(config, { Task.isCancelled }, &session))
         guard let session else { throw CocoaError(.fileReadUnknown) }

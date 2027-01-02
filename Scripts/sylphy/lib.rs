@@ -15,8 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 use syl::{
-    AccessRs, Acquire, Binding, Client, Config, Interface, Namespace, RandomAccess, Scope, Witness,
-    repl::Shell,
+    AccessRs, Acquire, Binding, Client, Config, Interface, Namespace, RandomAccess, Scope,
+    StreamEvent, Witness,
 };
 
 const READ: AccessRs = AccessRs::Live.with_witness(Witness::Any);
@@ -95,7 +95,7 @@ impl Session {
             if start.elapsed() > Duration::from_secs(10) {
                 return Err(io::Error::new(
                     ErrorKind::TimedOut,
-                    "Sylphy peer unavailable. Check the endpoint, network key and node name.",
+                    "Sylphy peer unavailable. Check the endpoint, network key, Cloudflare Access and node name.",
                 ));
             }
             thread::sleep(Duration::from_millis(100));
@@ -114,12 +114,33 @@ impl Session {
         } else {
             format!("*{name}*")
         };
-        // Pass the pattern as one argument, including spaces and quotes.
-        Shell::new(client.clone()).run(
-            &["find", "-name", &pattern],
-            &mut output,
-            &mut io::sink(),
-        )?;
+        // One root at a time lets the built-in find run on the owning RM.
+        // The client handles fallback when that peer disallows remote transforms.
+        for node in client.nodes().into_iter().filter(|n| n != client.name()) {
+            self.check()?;
+            let stream = client.find(&pattern, &format!("/{node}"))?;
+            let mut last_data = Instant::now();
+            loop {
+                self.check()?;
+                match stream.read(65536) {
+                    Ok(bytes) if bytes.is_empty() => break,
+                    Ok(bytes) => {
+                        output.extend(bytes);
+                        last_data = Instant::now();
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                        if let Err(error) =
+                            stream.wait(StreamEvent::Readable, Duration::from_secs(1))
+                            && (error.kind() != ErrorKind::TimedOut
+                                || last_data.elapsed() >= Duration::from_secs(60))
+                        {
+                            return Err(error);
+                        }
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
         let mut results = Vec::new();
         for path in std::str::from_utf8(&output)
             .map_err(io::Error::other)?
