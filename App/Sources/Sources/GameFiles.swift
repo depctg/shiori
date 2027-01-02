@@ -47,8 +47,8 @@ struct GameFiles {
     }
 
     #if !os(tvOS)
-    init(sylphy path: String) throws {
-        let session = try SylphySession()
+    init(sylphy path: String) async throws {
+        let session = try await SylphySession()
         let entries = try session.list(path)
         if let file = entries.first, file.path.isEmpty, let index = file.index {
             try self.init(archive: session.archive(index: index, size: file.size))

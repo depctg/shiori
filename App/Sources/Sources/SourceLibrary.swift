@@ -63,7 +63,7 @@ enum GameLocation: Codable, Equatable, Sendable {
         #if !os(tvOS)
         if case let .sylphy(path) = self {
             return try await withTaskExecutorPreference(SylphySession.queue) {
-                try body(GameFiles(sylphy: path))
+                try await body(GameFiles(sylphy: path))
             }
         }
         #endif

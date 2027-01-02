@@ -19,37 +19,39 @@ struct SylphySettingsView: View {
             Section {
                 TextField("Node name", text: $settings.name)
                 SecureField("Network key", text: $settings.key)
-                TextField("Endpoint address", text: Binding(get: { settings.endpoint }, set: { value in
+                TextField("Endpoint address (optional)", text: Binding(get: { settings.endpoint }, set: { value in
                     // Don't send saved credentials to a different destination.
-                    if settings.endpoint != value { clearCredentials() }
+                    if settings.endpoint != value { clearCredentials(); auth = .off }
                     settings.endpoint = value
                 }))
                     .keyboardType(.URL)
             } header: {
                 Text("Network")
             } footer: {
-                Text("Use a unique node name, your 64-digit hexadecimal key and a ws:// or wss:// endpoint. You can also paste an HTTPS address. Clear the key and endpoint to disconnect.")
+                Text("Enter your 64-digit hexadecimal network key to discover nearby Sylphy servers. For a remote server, add a ws://, wss:// or https:// endpoint.")
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            Section {
-                Picker("Authentication", selection: Binding(get: { auth }, set: { method in
-                    if method != auth { clearCredentials() }
-                    auth = method
-                })) {
-                    Text("Off").tag(Authentication.off)
-                    Text("Service Token").tag(Authentication.service)
-                    Text("Access Token").tag(Authentication.token)
+            if !settings.endpoint.isEmpty {
+                Section {
+                    Picker("Authentication", selection: Binding(get: { auth }, set: { method in
+                        if method != auth { clearCredentials() }
+                        auth = method
+                    })) {
+                        Text("Off").tag(Authentication.off)
+                        Text("Service Token").tag(Authentication.service)
+                        Text("Access Token").tag(Authentication.token)
+                    }
+                    if auth == .service { SecureField("Client ID", text: $clientID) }
+                    if auth != .off { SecureField(auth == .service ? "Client Secret" : "Access Token", text: $secret) }
+                } header: {
+                    Text("Cloudflare Access")
+                } footer: {
+                    Text("Credentials stay in this device’s Keychain and require a secure endpoint. Changing the endpoint clears them.")
                 }
-                if auth == .service { SecureField("Client ID", text: $clientID) }
-                if auth != .off { SecureField(auth == .service ? "Client Secret" : "Access Token", text: $secret) }
-            } header: {
-                Text("Cloudflare Access")
-            } footer: {
-                Text("Credentials stay in this device’s Keychain and require a secure endpoint. Changing the endpoint clears them.")
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
             }
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
             if let error { Text(error).foregroundStyle(.red) }
         }
         .navigationTitle("Sylphy")
@@ -87,7 +89,7 @@ struct SylphySettingsView: View {
             settings.name = settings.name.trimmingCharacters(in: .whitespacesAndNewlines)
             settings.key = settings.key.trimmingCharacters(in: .whitespacesAndNewlines)
             settings.endpoint = settings.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-            if settings.endpoint.isEmpty && settings.key.isEmpty { auth = .off }
+            if settings.endpoint.isEmpty { auth = .off }
             let value = secret.trimmingCharacters(in: .whitespacesAndNewlines)
             switch auth {
             case .off: settings.cloudflare = nil

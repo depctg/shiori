@@ -53,7 +53,7 @@ struct SylphySettings: Codable {
 
     /// Send credentials only inside the selected TLS endpoint. Sylphy owns
     /// the WebSocket handshake and the Cloudflare Access headers.
-    func configuration() throws -> String {
+    func configuration(discovered: [[String: String]] = []) throws -> String {
         var destination: [String: Any] = ["url": socketEndpoint]
         if let cloudflare {
             guard socketEndpoint.hasPrefix("wss://") else { throw SylphyError("Cloudflare Access requires a wss:// endpoint.") }
@@ -70,16 +70,23 @@ struct SylphySettings: Codable {
                 destination["cf_access_token"] = try credential(token)
             }
         }
-        let profile: [String: Any] = ["name": name, "key": key, "endpoint": destination]
+        let endpoints: [[String: Any]] = endpoint.isEmpty ? discovered : [destination]
+        let profile: [String: Any] = ["name": name, "key": key, "endpoint": endpoints]
         let data = try JSONSerialization.data(withJSONObject: profile, options: .sortedKeys)
         return String(decoding: data, as: UTF8.self)
     }
 
+    static func validName(_ name: String) -> Bool {
+        (1...48).contains(name.utf8.count) && name.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+    }
+
     func save() throws {
-        guard (1...48).contains(name.utf8.count), name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 })
+        guard Self.validName(name)
         else { throw SylphyError("Use 1–48 lowercase letters, digits or hyphens for the node name.") }
         if !key.isEmpty || !endpoint.isEmpty {
             guard key.utf8.count == 64, key.allSatisfy(\.isHexDigit) else { throw SylphyError("Enter a 64-digit hexadecimal network key.") }
+        }
+        if !endpoint.isEmpty {
             guard let parts = URLComponents(string: socketEndpoint), ["ws", "wss"].contains(parts.scheme),
                   parts.host?.isEmpty == false, parts.user == nil, parts.password == nil, parts.fragment == nil,
                   (1...65535).contains(parts.port ?? 80), !endpoint.contains(where: \.isWhitespace)
@@ -119,10 +126,11 @@ final class SylphySession {
     static let queue = RequestQueue()
     private let handle: OpaquePointer
 
-    init() throws {
+    init() async throws {
         let settings = try SylphySettings.load()
         guard !settings.key.isEmpty else { throw SylphyError("Set up Sylphy in Settings › Network first.") }
-        let config = try settings.configuration()
+        let discovered = settings.endpoint.isEmpty ? try await SylphyDiscovery().endpoints(excluding: settings.name) : []
+        let config = try settings.configuration(discovered: discovered)
         var session: OpaquePointer?
         try Self.check(shiori_syl_open(config, { Task.isCancelled }, &session))
         guard let session else { throw CocoaError(.fileReadUnknown) }
@@ -141,7 +149,7 @@ final class SylphySession {
 
     @concurrent static func find(_ name: String) async throws -> [Entry] {
         try await withTaskExecutorPreference(queue) {
-            try SylphySession().list(name, find: true)
+            try await SylphySession().list(name, find: true)
         }
     }
 
