@@ -4,5 +4,6 @@
 
 #import "RenPyRuntime.h"
 #if !TARGET_OS_TV
+#import "../Sources/Sources/Sylphy.h"
 #import "../Sources/Engines/MKXP/MKXPBridge.h"
 #endif

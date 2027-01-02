@@ -1,8 +1,10 @@
 # Shiori
 
-This fork plays visual novels and RPG Maker games you own on iPhone, iPad and Apple Vision Pro. Open **+** in the library or **Settings → Game Sources** and select ZIP files or folders in Files, one per game. Shiori checks their layout to identify the engine before installation.
+This fork plays visual novels and RPG Maker games you own on iPhone, iPad and Apple Vision Pro. Open **+** in the library or **Settings → Game Sources** and select a ZIP or folder from Files or Sylphy for each game. Shiori checks their layout to identify the engine before installation.
 
-- **Download** installs the game and keeps the link to the original in Files.
+- **Settings → Network → Sylphy** generates a node name for this device. Enter your 64-digit hexadecimal network key and a `ws://` or `wss://` endpoint. Shiori stores these settings in this device’s Keychain.
+- **Game Sources → Find on Sylphy** searches with Sylphy’s built-in `find -name`. Enter part of a case-sensitive name or a pattern such as `Demo*.zip`. Select the matching ZIP or folder to link its full Sylphy path. Shiori reads namespaces and byte ranges directly through the native library. No Files export is needed.
+- **Download** installs the game and keeps the link to the original source.
 - **Files & Storage → Update** checks the linked source and copies new, changed, or missing files. Extra local files, saves, and patches stay in place. **Verify Files** checks the last downloaded version offline.
 - **Settings → Save Sync → Choose Save Folder** lets you choose a shared folder in iCloud Drive on each device. Saves go in `Shiori/Saves` inside that folder.
 - **Find Metadata** lets you search VNDB or Bangumi and choose a match for the title, artwork and release details.
@@ -39,6 +41,7 @@ The engine frameworks are prebuilt into `Vendor/` (git-ignored) by each reposito
 
 ```sh
 git clone https://github.com/depctg/shiori
+git clone https://github.com/depctg/sylphy
 git clone https://github.com/OWCramer/KiriKit
 git clone https://github.com/OWCramer/SiglusKit
 git clone https://github.com/OWCramer/LucaKit
@@ -52,9 +55,13 @@ Then build each one (every script is safe to re-run):
 (cd SiglusKit && Scripts/siglus/fetch-siglus.sh && Scripts/siglus/build-ios-framework.sh)
 (cd LucaKit && Scripts/luca/fetch-vpx.sh && Scripts/luca/build-ios-vpx.sh)
 (cd shiori && Scripts/mkxp/build-frameworks.sh)
+rustup toolchain install 1.89.0 --component rust-src --target aarch64-apple-ios,aarch64-apple-ios-sim
+(cd shiori && SYLPHY_DIR="$PWD/../sylphy" Scripts/sylphy/build.sh)
 (cd shiori && Scripts/build-renpy-runtimes.sh && Scripts/tv/build-renpy-tv.sh)
 cp -R KiriKit/Vendor/ShioriKrkr.xcframework SiglusKit/Vendor/ShioriSiglus.xcframework LucaKit/Vendor/ShioriVPX.xcframework shiori/Vendor/
 ```
+
+The Sylphy script builds a static XCFramework for arm64 devices and simulators. It uses the local Sylphy checkout (`8d10c70` tested), its Cargo lockfile and Rust’s standard library sources for visionOS. Set `SYLPHY_DIR` to override the default `../../rust/sylphy` relative to Shiori.
 
 For Apple Vision Pro, run `Scripts/vision/build-frameworks.sh` from `shiori` after preparing the iOS frameworks. This builds arm64 device and simulator slices for the **ShioriVision** scheme. Games open in a separate window. Closing it returns to the library for engines that can restart. Ren’Py and mkxp-z sync saves and exit Shiori.
 

@@ -23,6 +23,13 @@ struct SettingsScreen: View {
                             .badge(sources.library.count)
                     }
                 }
+                Section("Network") {
+                    NavigationLink {
+                        SylphySettingsView()
+                    } label: {
+                        Label("Sylphy", systemImage: "network")
+                    }
+                }
                 SaveFolderSection()
                 SettingsStorageSection()
                 Section {

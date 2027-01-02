@@ -15,6 +15,9 @@ struct GameFiles {
             case directory
             case file(URL, modified: Date?)
             case entry(ZipExtractor.Entry)
+            #if !os(tvOS)
+            case sylphy(SylphySession, index: Int)
+            #endif
         }
         var modified: Date? {
             if case let .file(_, modified) = contents { return modified }
@@ -26,12 +29,15 @@ struct GameFiles {
         }
     }
 
-    private let archive: Data?
+    private let archive: ZipExtractor.Archive?
     private(set) var items: [String: Item] = [:]
     private(set) var totalSize: UInt64 = 0
 
     init(zip: URL) throws {
-        let data = try Data(contentsOf: zip, options: .alwaysMapped)
+        try self.init(archive: ZipExtractor.Archive(Data(contentsOf: zip, options: .alwaysMapped)))
+    }
+
+    private init(archive data: ZipExtractor.Archive) throws {
         archive = data
         for entry in try ZipExtractor.centralDirectory(data) {
             try add(entry.path, item: entry.isDirectory ? Item(size: 0, contents: .directory)
@@ -39,6 +45,31 @@ struct GameFiles {
         }
         try normalizeRoot()
     }
+
+    #if !os(tvOS)
+    init(sylphy path: String) throws {
+        let session = try SylphySession()
+        let entries = try session.list(path)
+        if let file = entries.first, file.path.isEmpty, let index = file.index {
+            try self.init(archive: session.archive(index: index, size: file.size))
+        } else {
+            try self.init(session: session, entries: entries)
+        }
+    }
+
+    private init(session: SylphySession, entries: [SylphySession.Entry]) throws {
+        archive = nil
+        for entry in entries {
+            try Task.checkCancellation()
+            if let index = entry.index {
+                try add(entry.path, item: Item(size: entry.size, contents: .sylphy(session, index: index)))
+            } else if entry.folder {
+                try add(entry.path, item: Item(size: 0, contents: .directory))
+            }
+        }
+        try normalizeRoot()
+    }
+    #endif
 
     init(folder: URL, normalize: Bool = true) throws {
         archive = nil
@@ -113,6 +144,9 @@ struct GameFiles {
                 let revision: String
                 switch item.contents {
                 case .directory: revision = "d"
+                #if !os(tvOS)
+                case .sylphy: revision = "s" // Recheck each paused file against the live R.
+                #endif
                 case .entry(let entry): revision = "z\(entry.crc)"
                 case .file(_, let modified): revision = modified.map { "f\($0.timeIntervalSinceReferenceDate)" } ?? UUID().uuidString
                 }
@@ -120,6 +154,16 @@ struct GameFiles {
             }
         }
         return Data(hash.finalize())
+    }
+
+    /// Consecutive ZIP members can share one network read.
+    var transferItems: AnySequence<(key: String, value: Item)> {
+        guard archive != nil else { return AnySequence(items) }
+        func offset(_ item: Item) -> UInt64 {
+            if case let .entry(entry) = item.contents { return entry.localHeaderOffset }
+            return 0
+        }
+        return AnySequence(items.sorted { offset($0.value) < offset($1.value) })
     }
 
     func contents(of path: String, maxSize: Int) throws -> Data? {
@@ -140,6 +184,16 @@ struct GameFiles {
         case let .entry(entry):
             guard let archive else { throw ZipExtractor.Error.corrupt }
             try ZipExtractor.read(entry, from: archive, limit: limit, consume: consume)
+        #if !os(tvOS)
+        case let .sylphy(session, index):
+            let end = min(item.size, UInt64(limit ?? Int.max))
+            var offset: UInt64 = 0
+            while offset < end {
+                let bytes = try session.read(index: index, offset: offset, count: Int(min(1 << 20, end - offset)))
+                try consume(bytes)
+                offset += UInt64(bytes.count)
+            }
+        #endif
         case let .file(url, _):
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }

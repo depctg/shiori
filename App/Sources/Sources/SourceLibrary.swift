@@ -10,6 +10,7 @@ import Observation
 enum GameLocation: Codable, Equatable, Sendable {
     case files(bookmark: Data, name: String, folder: Bool)
     case local(folder: String)
+    case sylphy(path: String)
 
     var isLocal: Bool {
         if case .local = self { return true }
@@ -20,6 +21,7 @@ enum GameLocation: Codable, Equatable, Sendable {
         switch self {
         case let .files(_, name, _): name
         case .local: "On This Device"
+        case let .sylphy(path): path
         }
     }
 
@@ -27,6 +29,7 @@ enum GameLocation: Codable, Equatable, Sendable {
         switch self {
         case let .files(_, _, folder): folder ? "folder" : "doc.zipper"
         case .local: "internaldrive"
+        case .sylphy: "network"
         }
     }
 
@@ -42,6 +45,7 @@ enum GameLocation: Codable, Equatable, Sendable {
 
     func resolve() throws -> URL {
         switch self {
+        case .sylphy: throw CocoaError(.fileReadUnsupportedScheme)
         case let .local(folder):
             return URL.shioriDocuments.appending(path: "Games").appending(component: folder).appending(path: "base")
         case let .files(bookmark, _, _):
@@ -55,7 +59,14 @@ enum GameLocation: Codable, Equatable, Sendable {
     }
 
     /// Keep the scope and the coordinated read open for the entire scan or copy.
-    func read<T>(_ body: (GameFiles) throws -> T) throws -> T {
+    func read<T>(_ body: (GameFiles) throws -> T) async throws -> T {
+        #if !os(tvOS)
+        if case let .sylphy(path) = self {
+            return try await withTaskExecutorPreference(SylphySession.queue) {
+                try body(GameFiles(sylphy: path))
+            }
+        }
+        #endif
         let url = try resolve()
         if isLocal { return try body(GameFiles(folder: url, normalize: false)) }
         let scoped = url.startAccessingSecurityScopedResource()
@@ -108,9 +119,14 @@ final class SourceLibrary {
     func source(_ id: UInt32) -> GameSource? { entries.first { $0.id == id } }
 
     #if !os(tvOS)
-    func add(_ url: URL, location: GameLocation, gameID: UInt32, size: UInt64, replacing id: UInt32?) throws -> UInt32 {
-        let path = url.standardizedFileURL.path
-        let existing = entries.first { (try? $0.location.resolve().standardizedFileURL.path) == path }
+    func add(_ location: GameLocation, gameID: UInt32, size: UInt64, replacing id: UInt32?) throws -> UInt32 {
+        let existing: GameSource?
+        if case .sylphy = location {
+            existing = entries.first { $0.location == location }
+        } else {
+            let path = try location.resolve().standardizedFileURL.path
+            existing = entries.first { (try? $0.location.resolve().standardizedFileURL.path) == path }
+        }
         if let id, let existing, id != existing.id { throw CocoaError(.fileWriteFileExists) }
         if let id = id ?? existing?.id {
             guard var source = source(id) else { throw CocoaError(.fileNoSuchFile) }
@@ -123,7 +139,8 @@ final class SourceLibrary {
         // Separate copies added to one library get their own saves.
         var newID = gameID
         while source(newID) != nil { newID = (newID &+ 1) | 0x8000_0000 }
-        let name = url.pathExtension.lowercased() == "zip" ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        let filename = (location.label as NSString).lastPathComponent
+        let name = filename.lowercased().hasSuffix(".zip") ? String(filename.dropLast(4)) : filename
         let game = LibraryGame(appID: newID, name: name, isVisualNovel: true, estimatedSize: size)
         try save(entries + [GameSource(game: game, location: location)])
         return newID

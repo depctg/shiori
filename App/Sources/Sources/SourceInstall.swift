@@ -58,13 +58,23 @@ struct SourceInstall: Sendable {
         try Data("{}".utf8).write(to: pending, options: .atomic)
         var staging = stateDirectory.appending(path: "staging")
         let checkpoint = stateDirectory.appending(path: "paused.json")
-        return try location.read { files in
+        return try await location.read { files in
             let scan = try EngineScanStore.detect(files)
             var hashes: [String: Fingerprint] = [:]
             if let data = try? Data(contentsOf: checkpoint),
                let paused = try? JSONDecoder().decode(Checkpoint.self, from: data),
                fm.fileExists(atPath: staging.path), paused.revision == files.fingerprint(forResume: true) {
                 hashes = paused.hashes
+                #if !os(tvOS)
+                for (path, saved) in paused.hashes where saved.size > 0 {
+                    guard case let .sylphy(session, index) = files.items[path]?.contents else { continue }
+                    if try session.checksum(index: index) != saved.digest {
+                        try fm.removeItem(at: staging)
+                        hashes.removeAll()
+                        break
+                    }
+                }
+                #endif
             } else if fm.fileExists(atPath: staging.path) {
                 try fm.removeItem(at: staging)
             }
@@ -83,7 +93,7 @@ struct SourceInstall: Sendable {
             }
             var done = hashes.values.reduce(UInt64(0)) { $0 + $1.size }
             var gate = ProgressGate()
-            for (path, item) in files.items where hashes[path] == nil {
+            for (path, item) in files.transferItems where hashes[path] == nil {
                 try Task.checkCancellation()
                 let target = try ZipExtractor.safeURL(path, under: staging)
                 try fm.createDirectory(at: item.isDirectory ? target : target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -134,7 +144,7 @@ struct SourceInstall: Sendable {
     @concurrent func update(from location: GameLocation,
                             progress: @Sendable (DownloadProgress) -> Void) async throws -> (EngineScanResult, Int) {
         guard !location.isLocal else { throw CocoaError(.fileReadUnsupportedScheme) }
-        return try location.read { source in
+        return try await location.read { source in
             let scan = try EngineScanStore.detect(source)
             let fm = FileManager.default
             let staging = stateDirectory.appending(path: "updating", directoryHint: .isDirectory)
@@ -156,7 +166,7 @@ struct SourceInstall: Sendable {
                 let value = DownloadProgress(phase: .downloading, totalBytes: source.totalSize, completedBytes: checked + count)
                 if gate.admit(value.fraction) { progress(value) }
             }
-            for (path, item) in source.items {
+            for (path, item) in source.transferItems {
                 try Task.checkCancellation()
                 if item.isDirectory {
                     if local.items[path] == nil { directories.insert(try ZipExtractor.safeURL(path, under: root)) }
@@ -224,6 +234,11 @@ struct SourceInstall: Sendable {
                 try source.read(item) { remote.update(data: $0) }
                 guard Data(remote.finalize()) == digest else { return nil }
             }
+        #if !os(tvOS)
+        case let .sylphy(session, index):
+            // Checksum runs on the owner, so unchanged files stay on the peer.
+            if item.size > 0, try session.checksum(index: index) != digest { return nil }
+        #endif
         case .directory: return nil
         }
         return Fingerprint(size: item.size, digest: digest, sourceModified: item.modified)

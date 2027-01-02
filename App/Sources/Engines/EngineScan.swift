@@ -125,16 +125,16 @@ final class EngineScanStore {
 
     #if !os(tvOS)
     /// Read the layout once for both the library ID and engine detection.
-    func add(_ url: URL, replacing: UInt32?) async throws -> UInt32 {
-        let location = try GameLocation.selection(url)
+    func add(_ location: GameLocation, replacing: UInt32?) async throws -> UInt32 {
         let (gameID, result) = try await Self.inspect(location)
-        let id = try sources.add(url, location: location, gameID: gameID, size: result.installSize, replacing: replacing)
+        try Task.checkCancellation()
+        let id = try sources.add(location, gameID: gameID, size: result.installSize, replacing: replacing)
         record(result, for: id)
         return id
     }
 
     @concurrent private static func inspect(_ location: GameLocation) async throws -> (UInt32, EngineScanResult) {
-        try location.read { files in
+        try await location.read { files in
             let id = files.gameID
             return (id, try detect(files))
         }
@@ -181,7 +181,7 @@ final class EngineScanStore {
 
     @concurrent private static func scanOne(_ source: GameSource) async -> EngineScanResult {
         do {
-            return try source.location.read { preview in
+            return try await source.location.read { preview in
                 try detect(preview)
             }
         } catch {

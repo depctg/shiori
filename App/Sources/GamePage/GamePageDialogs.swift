@@ -28,7 +28,7 @@ struct GamePageDialogs: ViewModifier {
                 if sources.source(game.id)?.location.isLocal == true {
                     Text("This removes the game from your library and deletes its local files, patches and saves.")
                 } else {
-                    Text("This deletes the local files, patches and saves. The original in Files stays linked.")
+                    Text("This deletes the local files, patches and saves. The original source stays linked.")
                 }
             }
     }

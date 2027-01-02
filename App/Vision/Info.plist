@@ -33,6 +33,8 @@
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Shiori uses Bluetooth to connect game controllers.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Shiori connects to your Sylphy node to find and download games.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

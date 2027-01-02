@@ -1,0 +1,154 @@
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file, You can obtain one at
+// https://mozilla.org/MPL/2.0/.
+
+#if !os(tvOS)
+import Foundation
+import Security
+
+struct SylphyError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+    init(_ message: String) { self.message = message }
+}
+
+/// The node identity and network key belong to this device, never to a game.
+struct SylphySettings: Codable {
+    var name: String
+    var key = ""
+    var endpoint = ""
+
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.owencramer.vnhub.sylphy",
+         kSecAttrAccount as String: "network"]
+    }
+
+    static func load() throws -> Self {
+        var query = Self.query
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            let defaults = UserDefaults.standard
+            let name = defaults.string(forKey: "sylphyNode") ?? "shiori-" + UUID().uuidString.prefix(8).lowercased()
+            defaults.set(name, forKey: "sylphyNode")
+            return Self(name: name)
+        }
+        guard status == errSecSuccess, let data = result as? Data else { throw SylphyError("Unable to read Sylphy settings from Keychain.") }
+        return try JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func save() throws {
+        guard (1...48).contains(name.utf8.count), name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 })
+        else { throw SylphyError("Use 1–48 lowercase letters, digits or hyphens for the node name.") }
+        if !key.isEmpty || !endpoint.isEmpty {
+            guard key.utf8.count == 64, key.allSatisfy(\.isHexDigit) else { throw SylphyError("Enter a 64-digit hexadecimal network key.") }
+            guard let parts = URLComponents(string: endpoint), ["ws", "wss"].contains(parts.scheme),
+                  parts.host?.isEmpty == false, parts.user == nil, parts.password == nil, parts.fragment == nil,
+                  (1...65535).contains(parts.port ?? 80), !endpoint.contains(where: \.isWhitespace)
+            else { throw SylphyError("Enter a ws:// or wss:// endpoint without embedded credentials.") }
+        }
+        let attributes: [String: Any] = [kSecValueData as String: try JSONEncoder().encode(self),
+                                        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        var status = SecItemUpdate(Self.query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(Self.query.merging(attributes) { _, value in value } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw SylphyError("Unable to save Sylphy settings in Keychain.") }
+    }
+}
+
+/// Lives only for the duration of one search, inspection or transfer.
+final class SylphySession {
+    struct Entry: Decodable, Sendable, Identifiable {
+        let path: String
+        let folder: Bool
+        let size: UInt64
+        let index: Int?
+        var id: String { path }
+    }
+
+    // Sylphy's synchronous RPCs wait for its own network thread. Keep that
+    // work off Swift's cooperative pool while preserving task cancellation.
+    final class RequestQueue: TaskExecutor {
+        func enqueue(_ job: consuming ExecutorJob) {
+            let pending = UnownedJob(job)
+            DispatchQueue.global(qos: .utility).async(qos: .utility, flags: .enforceQoS) {
+                pending.runSynchronously(on: self.asUnownedTaskExecutor())
+            }
+        }
+    }
+    static let queue = RequestQueue()
+    private let handle: OpaquePointer
+
+    init() throws {
+        let settings = try SylphySettings.load()
+        guard !settings.key.isEmpty else { throw SylphyError("Set up Sylphy in Settings › Network first.") }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let config = String(decoding: try encoder.encode(settings), as: UTF8.self)
+        var session: OpaquePointer?
+        try Self.check(shiori_syl_open(config, { Task.isCancelled }, &session))
+        guard let session else { throw CocoaError(.fileReadUnknown) }
+        handle = session
+    }
+
+    deinit { shiori_syl_close(handle) }
+
+    private static func check(_ error: UnsafeMutablePointer<CChar>?) throws {
+        if let error {
+            defer { shiori_syl_free(error) }
+            try Task.checkCancellation()
+            throw SylphyError(String(cString: error))
+        }
+    }
+
+    @concurrent static func find(_ name: String) async throws -> [Entry] {
+        try await withTaskExecutorPreference(queue) {
+            try SylphySession().list(name, find: true)
+        }
+    }
+
+    func list(_ query: String, find: Bool = false) throws -> [Entry] {
+        try Task.checkCancellation()
+        guard !query.utf8.contains(0) else { throw CocoaError(.fileReadInvalidFileName) }
+        var output: UnsafeMutablePointer<CChar>?
+        try Self.check(shiori_syl_list(handle, query, find, &output))
+        guard let output else { throw CocoaError(.fileReadUnknown) }
+        defer { shiori_syl_free(output) }
+        return try JSONDecoder().decode([Entry].self, from: Data(bytes: output, count: strlen(output)))
+    }
+
+    func read(index: Int, offset: UInt64, count: Int) throws -> Data {
+        try Task.checkCancellation()
+        var data = Data(count: count)
+        try data.withUnsafeMutableBytes { buffer in
+            try Self.check(shiori_syl_read(handle, index, offset, count, buffer.bindMemory(to: UInt8.self).baseAddress))
+        }
+        return data
+    }
+
+    func checksum(index: Int) throws -> Data {
+        var data = Data(count: 32)
+        try data.withUnsafeMutableBytes { buffer in
+            try Self.check(shiori_syl_checksum(handle, index, buffer.bindMemory(to: UInt8.self).baseAddress))
+        }
+        return data
+    }
+
+    /// Coalesce the small reads in ZIP headers and the central directory.
+    func archive(index: Int, size: UInt64) throws -> ZipExtractor.Archive {
+        guard let size = Int(exactly: size) else { throw ZipExtractor.Error.corrupt }
+        var start = 0
+        var block = Data()
+        return ZipExtractor.Archive(count: size) { offset, count in
+            if offset < start || offset + count > start + block.count {
+                block = try self.read(index: index, offset: UInt64(offset), count: min(size - offset, max(65536, count)))
+                start = offset
+            }
+            return block[(offset - start) ..< (offset - start + count)]
+        }
+    }
+}
+#endif

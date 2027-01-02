@@ -15,7 +15,7 @@ struct HomePlaceholder: View {
         ContentUnavailableView {
             Label("Add Visual Novels", systemImage: "books.vertical")
         } description: {
-            Text(sources.libraryError ?? "Choose a ZIP or folder for each game in Files. Shiori checks the engine before downloading.")
+            Text(sources.libraryError ?? "Choose a ZIP or folder in Files or Sylphy. Shiori checks the engine before downloading.")
         } actions: {
             Button("Game Sources", systemImage: "folder.badge.plus", action: shell.addGame)
                 .buttonStyle(.borderedProminent)

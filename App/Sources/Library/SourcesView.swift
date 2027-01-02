@@ -16,6 +16,7 @@ struct SourcesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var checking: String?
     @State private var picking = false
+    @State private var searchingSylphy = false
     @State private var type: UTType = .zip
     @State private var replacing: UInt32?
     @State private var metadata: LibraryGame?
@@ -31,6 +32,12 @@ struct SourcesView: View {
                 Text("Files")
             } footer: {
                 Text("Select one ZIP or folder per game. Download installs a copy and keeps the original linked in Files.")
+            }
+            Section("Network") {
+                Button("Find on Sylphy", systemImage: "network") {
+                    replacing = nil
+                    searchingSylphy = true
+                }
             }
             if !sources.entries.isEmpty {
                 Section("Game Sources") {
@@ -66,6 +73,7 @@ struct SourcesView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .navigationDestination(isPresented: $searchingSylphy) { SylphySearch(replacing: replacing) }
         .fileImporter(isPresented: $picking, allowedContentTypes: [type], allowsMultipleSelection: replacing == nil) { result in
             Task {
                 defer { checking = nil }
@@ -74,7 +82,7 @@ struct SourcesView: View {
                     for url in try result.get() {
                         checking = url.lastPathComponent
                         do {
-                            let id = try await scans.add(url, replacing: replacing)
+                            let id = try await scans.add(.selection(url), replacing: replacing)
                             if let game = sources.source(id)?.game, !curation.isVisualNovel(game) { curation.add(game) }
                         } catch { errors.append("\(url.lastPathComponent) – \(error.localizedDescription)") }
                     }
@@ -110,6 +118,10 @@ struct SourcesView: View {
                 Menu("Relink Source", systemImage: "link") {
                     Button("ZIP File") { pick(.zip, replacing: game.id) }
                     Button("Folder") { pick(.folder, replacing: game.id) }
+                    Button("Find on Sylphy") {
+                        replacing = game.id
+                        searchingSylphy = true
+                    }
                 }
             }
             if stage == .notInstalled {
